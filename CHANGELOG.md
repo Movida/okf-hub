@@ -5,6 +5,14 @@ Le projet suit la version de la spécification qu'il implémente : `bundle-spec 
 
 ## [Non publié]
 
+### Ajouté — un seuil pour okf-ranger
+
+- **`ranger-min-pending`** (5) et **`ranger-max-wait-hours`** (24), clés de
+  `hub-config.local.yaml` : lancé chaque heure, `okf-ranger` n'ouvre une session
+  sur une base que si ce nombre de propositions y attend, ou si la plus ancienne
+  attend depuis ce nombre d'heures ; sinon il sort sans modèle. `--sans-seuil`
+  rétablit le lancement dès une proposition.
+
 ### Corrigé — publier vers une réplique qui refuse la lecture par git
 
 - **`okf-hub publish`** ne tire plus rien de la réplique : ce qu'elle a déjà se
