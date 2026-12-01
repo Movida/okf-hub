@@ -1,10 +1,14 @@
 """Ranger sans humain : lancer la revue en mode agent sur chaque base qui la permet.
 
-    okf-ranger [--agent <id>] [--model <modèle>] [--sec] [<base>...]
+    okf-ranger [--agent <id>] [--model <modèle>] [--sec] [--sans-seuil] [<base>...]
 
 Sans base nommée, toutes celles de `agent-review`. Pour chacune, l'outil vérifie
 les deux clés (§ 7.1 étape 5 bis) et saute une base sans proposition en
-attente — aucun modèle n'est lancé pour rien. Sinon, il lance une session
+attente — aucun modèle n'est lancé pour rien. Il la saute aussi sous le seuil :
+moins de `ranger-min-pending` propositions (5 par défaut) et aucune qui attende
+depuis `ranger-max-wait-hours` heures (24) — deux clés de
+`hub-config.local.yaml`. Lancé chaque heure, il sort alors en quelques secondes
+sans session ; `--sans-seuil` l'ignore. Sinon, il lance une session
 Claude Code non interactive (`claude -p`) qui suit la skill `kb-review`, sous
 des permissions fixées ici et nulle part ailleurs :
 
@@ -31,6 +35,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 from . import agent, hublog
@@ -61,6 +66,26 @@ def outils_refuses(hub: Path) -> list[str]:
     return [f"Edit(/{hub}/**)", f"Write(/{hub}/**)"]
 
 
+def attente_heures(propositions, maintenant: datetime) -> float | None:
+    """Heures d'attente de la plus ancienne proposition ; `None` s'il n'y en a pas.
+    Une date illisible compte comme ancienne : mieux vaut une session de trop
+    qu'une proposition oubliée."""
+    if not propositions:
+        return None
+    plus_vieille = 0.0
+    for p in propositions:
+        try:
+            depot = datetime.strptime(p.submitted_at, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+        except ValueError:
+            return float("inf")
+        plus_vieille = max(plus_vieille, (maintenant - depot).total_seconds() / 3600)
+    return plus_vieille
+
+
+def sous_le_seuil(nombre: int, heures: float | None, config) -> bool:
+    return nombre < config.ranger_min_pending and (heures or 0) < config.ranger_max_wait_hours
+
+
 def commande(claude: str, consigne: str, okf_review: Path, hub: Path, modele: str | None) -> list[str]:
     cmd = [claude, "-p", consigne, "--permission-mode", "acceptEdits",
            "--allowedTools", *outils_permis(okf_review),
@@ -76,6 +101,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--agent", default=AGENT_DEFAUT, help=f"identifiant d'agent (défaut : {AGENT_DEFAUT})")
     parser.add_argument("--model", default=None, help="modèle de la session (défaut : celui de claude)")
     parser.add_argument("--sec", action="store_true", help="dire ce qui serait lancé, sans rien lancer")
+    parser.add_argument("--sans-seuil", action="store_true",
+                        help="lancer dès qu'une proposition attend, sans ranger-min-pending ni ranger-max-wait-hours")
     parser.add_argument("bases", nargs="*")
     args = parser.parse_args(argv)
 
@@ -103,9 +130,16 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{nom} : refusé — {exc.message}")
             echecs += 1
             continue
-        avant = len(load_pending(base))
+        attente = load_pending(base)
+        avant = len(attente)
         if not avant:
             print(f"{nom} : rien en attente.")
+            continue
+        heures = attente_heures(attente, datetime.now(timezone.utc))
+        if not args.sans_seuil and sous_le_seuil(avant, heures, registry.config):
+            print(f"{nom} : {avant} en attente, la plus ancienne depuis {heures:.0f} h : sous le seuil "
+                  f"({registry.config.ranger_min_pending} propositions ou "
+                  f"{registry.config.ranger_max_wait_hours} h), aucune session.")
             continue
         if not claude:
             print(f"{nom} : {avant} en attente, mais `claude` est introuvable (OKF_RANGER_CLAUDE)")

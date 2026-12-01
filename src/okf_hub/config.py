@@ -65,6 +65,12 @@ DEFAULT_PROFILE = "solo"
 #: Remote vers lequel `okf-hub publish` pousse une base partagée (§ 4.6.c).
 DEFAULT_PUBLISH_REMOTE = "replica"
 
+#: Seuil de `okf-ranger` : une session agent n'est lancée sur une base que si
+#: au moins ce nombre de propositions y attendent, ou si la plus ancienne
+#: attend depuis ce nombre d'heures. En dessous, aucun modèle n'est lancé.
+DEFAULT_RANGER_MIN_PENDING = 5
+DEFAULT_RANGER_MAX_WAIT_HOURS = 24
+
 #: Périmètres d'une instance (§ 4.6.b, rév. 4.8). Sans périmètre, une instance
 #: voit toutes les bases, comme avant la rév. 4.8.
 SCOPE_SHARED = "shared"
@@ -95,6 +101,11 @@ class HubConfig:
     agent_review: frozenset[str] = frozenset()
     """Bases dont l'opérateur approuve la revue sans confirmation humaine
     (§ 7.1 étape 5 bis, rév. 4.8) ; la base doit aussi déclarer `review: agent`."""
+    ranger_min_pending: int = DEFAULT_RANGER_MIN_PENDING
+    """`okf-ranger` lance une session si au moins ce nombre de propositions attendent…"""
+    ranger_max_wait_hours: int = DEFAULT_RANGER_MAX_WAIT_HOURS
+    """… ou si la plus ancienne attend depuis ce nombre d'heures (clés locales
+    `ranger-min-pending`, `ranger-max-wait-hours`)."""
     publish_remote: str = DEFAULT_PUBLISH_REMOTE
     """Remote git de la réplique, dans chaque base partagée (§ 4.6.c)."""
     secret_patterns: tuple[str, ...] = ()
@@ -160,6 +171,8 @@ class HubConfig:
             public_bases=_liste(raw, "public-bases", path),
             shared_bases=_liste(raw, "shared-bases", path),
             agent_review=_liste(raw, "agent-review", path),
+            ranger_min_pending=_entier(raw, "ranger-min-pending", DEFAULT_RANGER_MIN_PENDING, path),
+            ranger_max_wait_hours=_entier(raw, "ranger-max-wait-hours", DEFAULT_RANGER_MAX_WAIT_HOURS, path),
             publish_remote=_remote(raw, path),
             secret_patterns=_motifs(raw, path),
             replica=raw.get("replica"),
@@ -184,6 +197,13 @@ def _liste(raw: dict, cle: str, path: Path) -> frozenset[str]:
     if not isinstance(valeur, list) or not all(isinstance(n, str) for n in valeur):
         raise ValueError(f"{path} : {cle} doit être une liste de chaînes")
     return frozenset(valeur)
+
+
+def _entier(raw: dict, cle: str, defaut: int, path: Path) -> int:
+    valeur = raw.get(cle, defaut)
+    if not isinstance(valeur, int) or isinstance(valeur, bool) or valeur <= 0:
+        raise ValueError(f"{path} : {cle} doit être un entier positif")
+    return valeur
 
 
 def _remote(raw: dict, path: Path) -> str:

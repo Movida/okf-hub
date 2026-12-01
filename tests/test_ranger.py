@@ -26,7 +26,8 @@ def poste(hub, make_bundle, registry):
     h = make_bundle("base-h", name="base-h", git_init=False)
     h.doc("sso.md", DOC)
     h.init_git()
-    _local(hub_root, **{"agent-review": ["base-p", "base-q", "base-h"]})
+    # Seuil à une proposition : ces essais portent sur les permissions, pas sur le seuil.
+    _local(hub_root, **{"agent-review": ["base-p", "base-q", "base-h"], "ranger-min-pending": 1})
     registry.config = registry.config.__class__.load(hub_root)
     registry.scan()
     return hub_root, registry
@@ -108,3 +109,59 @@ def test_agent_impose_interdit_le_mode_humain(poste, tmp_path, capsys, monkeypat
     assert review.main(["--hub-root", str(hub_root), "reconcile", "base-p", "--apply"]) == 4
     assert "mode agent" in capsys.readouterr().err
     assert _resolve(hub_root, "base-p", plan, "rangeur") == 0
+
+
+def _seuil(hub_root, registry, **cles):
+    _local(hub_root, **{"agent-review": ["base-p", "base-q", "base-h"], **cles})
+    registry.config = registry.config.__class__.load(hub_root)
+
+
+def _vieillir(registry, base, heures):
+    """Recule la date de dépôt des propositions en attente (seul le frontmatter compte)."""
+    from datetime import datetime, timedelta, timezone
+    date = (datetime.now(timezone.utc) - timedelta(hours=heures)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    for p in review.load_pending(registry.get(base)):
+        texte = p.path.read_text(encoding="utf-8")
+        p.path.write_text(texte.replace(p.submitted_at, date, 1), encoding="utf-8")
+
+
+def test_sous_le_seuil_aucun_modele_lance(poste, faux_claude, capsys):
+    hub_root, registry = poste
+    _seuil(hub_root, registry)  # défauts : 5 propositions ou 24 h
+    _depose(registry, "base-p")
+    assert ranger.main(["--hub-root", str(hub_root), "base-p"]) == 0
+    assert "sous le seuil" in capsys.readouterr().out
+    assert faux_claude() == []
+
+
+def test_seuil_atteint_par_le_nombre(poste, faux_claude):
+    hub_root, registry = poste
+    _seuil(hub_root, registry, **{"ranger-min-pending": 2})
+    _depose(registry, "base-p")
+    _depose(registry, "base-p")
+    ranger.main(["--hub-root", str(hub_root), "base-p"])
+    assert len(faux_claude()) == 1
+
+
+def test_seuil_atteint_par_l_anciennete(poste, faux_claude):
+    hub_root, registry = poste
+    _seuil(hub_root, registry, **{"ranger-max-wait-hours": 24})
+    _depose(registry, "base-p")
+    _vieillir(registry, "base-p", 25)
+    ranger.main(["--hub-root", str(hub_root), "base-p"])
+    assert len(faux_claude()) == 1
+
+
+def test_sans_seuil_lance_des_une_proposition(poste, faux_claude):
+    hub_root, registry = poste
+    _seuil(hub_root, registry)
+    _depose(registry, "base-p")
+    ranger.main(["--hub-root", str(hub_root), "--sans-seuil", "base-p"])
+    assert len(faux_claude()) == 1
+
+
+@pytest.mark.parametrize("valeur", [0, -1, "5", True])
+def test_seuil_invalide_refuse(poste, valeur):
+    hub_root, registry = poste
+    with pytest.raises(ValueError, match="ranger-min-pending"):
+        _seuil(hub_root, registry, **{"ranger-min-pending": valeur})

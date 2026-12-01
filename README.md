@@ -614,7 +614,10 @@ bin/okf-ranger --agent rangeur --model <modèle> <base>
 ```
 
 Pour chaque base aux deux clés qui a des propositions en attente — et seulement
-celles-là : aucun modèle n'est lancé pour rien —, `okf-ranger` lance une session
+celles-là : aucun modèle n'est lancé pour rien —, et qui atteint le seuil — au
+moins `ranger-min-pending` propositions (5 par défaut), ou une qui attend depuis
+`ranger-max-wait-hours` heures (24) ; `--sans-seuil` l'ignore —, `okf-ranger`
+lance une session
 `claude -p` qui suit la skill `kb-review`, sous des permissions qu'il fixe : elle
 lit le hub, n'exécute que `bin/okf-review` (par son chemin absolu ; une commande
 composée est refusée), n'écrit que dans un dossier de plans jetable, et
@@ -891,6 +894,12 @@ shared-bases: [ma-base-partagee]
 # expressions de secrets propres à l'opérateur.
 publish-remote: replica
 secret-patterns: ['MONORG-[0-9A-F]{32}']
+
+# Revue sans humain (« Ranger sans personne ») : bases approuvées, et seuil
+# sous lequel `okf-ranger` ne lance aucune session (défauts : 5 et 24).
+agent-review: [ma-base-partagee]
+ranger-min-pending: 5
+ranger-max-wait-hours: 24
 ```
 
 Le niveau d'une base se décide ici, jamais dans la base : le gestionnaire écrit
