@@ -27,6 +27,11 @@ DEFAULT_MAX_RESULTS = 8
 HARD_MAX_RESULTS = 25
 CONTEXT_LINES = 2
 MAX_EXCERPTS_PER_DOC = 3
+#: Longueur maximale d'un extrait, fusion comprise. Sans borne, des lignes
+#: touchées consécutives (un index, une table) fusionnaient en un seul extrait
+#: de plus d'une centaine de lignes, qui dépassait à lui seul le plafond de
+#: sortie : la recherche ne rendait alors plus aucun extrait.
+MAX_EXCERPT_LINES = 4 * CONTEXT_LINES + 1
 
 SECTION_LABEL_MAX = 120
 CONCERNS_DISPLAY_MAX = 200
@@ -118,7 +123,9 @@ def _excerpts(
     """Extraits : ligne touchée ± 2 lignes, au plus 3 par document (§ 5.2).
 
     Les fenêtres qui se recouvrent sont fusionnées, sinon la même ligne serait
-    répétée dans plusieurs extraits.
+    répétée dans plusieurs extraits ; un extrait fusionné ne dépasse pas
+    `MAX_EXCERPT_LINES`, au-delà la ligne touchée suivante ouvre l'extrait
+    suivant, qui reprend après le précédent.
 
     Chaque extrait porte le heading de la section contenant **la ligne touchée**
     (§ B3) — et non celui du début de la fenêtre de contexte, qui peut déborder
@@ -141,9 +148,15 @@ def _excerpts(
         start = max(first_line, line_no - CONTEXT_LINES)
         end = min(len(lines), line_no + CONTEXT_LINES)
         if windows and start <= windows[-1][1] + 1:
-            windows[-1][1] = max(windows[-1][1], end)
-        else:
-            windows.append([start, end, line_no])
+            prev = windows[-1]
+            if end - prev[0] + 1 <= MAX_EXCERPT_LINES:
+                prev[1] = max(prev[1], end)
+                continue
+            if line_no <= prev[1]:
+                continue  # déjà montrée par l'extrait précédent
+            # Extrait suivant, sans répéter les lignes du précédent.
+            start = prev[1] + 1
+        windows.append([start, end, line_no])
         if len(windows) > MAX_EXCERPTS_PER_DOC:
             break
 
