@@ -39,16 +39,14 @@ from pathlib import Path
 
 from . import hublog
 from .config import SCOPE_SHARED, HubConfig
-from starlette.datastructures import Headers
-
 from .manifest import ManifestError, load_manifest
 from .registry import Registry, signature_bases_dir
 from .server import TOOLS, HubServer, ToolSpec
 from .tools import list_tool
+from .transport_http import CHEMIN_MCP, FiltreAcces, application_mcp
 from .web.acces import AccesRefuse, ConfigWebInvalide, WebConfig, bases_visibles, visiteur_de
 
 DEFAULT_PORT = 8078
-CHEMIN_MCP = "/mcp"
 COPIES = ".copies"
 
 #: Outils de la réplique : la lecture du § 5, rien qui écrive ni ne commande.
@@ -244,36 +242,12 @@ class ReplicaServer(HubServer):
         return texte
 
 
-class _FiltreProxy:
-    """Refuse, avant MCP, toute connexion qui ne vient pas d'un proxy de
-    confiance ou qui n'a pas d'identité (§ 5 bis.4)."""
-
-    def __init__(self, app, acces: WebConfig) -> None:
-        self.app = app
-        self.acces = acces
-
-    async def __call__(self, scope, receive, send):
-        if scope["type"] == "http":
-            client = scope.get("client")
-            try:
-                # `Headers` : lecture insensible à la casse, comme HTTP.
-                visiteur_de(self.acces, Headers(scope=scope), client[0] if client else None)
-            except AccesRefuse as exc:
-                corps = str(exc).encode("utf-8")
-                await send({"type": "http.response.start", "status": 403,
-                            "headers": [(b"content-type", b"text/plain; charset=utf-8")]})
-                await send({"type": "http.response.body", "body": corps})
-                return
-        await self.app(scope, receive, send)
-
-
 def application(server: ReplicaServer):
-    """L'application ASGI : MCP sur `/mcp`, derrière le filtre de proxy."""
-    app = server.build().streamable_http_app(
-        streamable_http_path=CHEMIN_MCP, stateless_http=True, json_response=True,
-        host=server.replica.acces.host,
-    )
-    return _FiltreProxy(app, server.replica.acces)
+    """L'application ASGI : MCP sur `/mcp`, derrière le filtre de proxy
+    (`transport_http.FiltreAcces`, sans le garde d'`Origin` : celui de l'instance
+    HTTP, § 4.7)."""
+    app = application_mcp(server, server.replica.acces.host)
+    return FiltreAcces(app, server.replica.acces)
 
 
 def main(config: HubConfig, argv: list[str], *, host: str | None, port: int | None) -> int:
