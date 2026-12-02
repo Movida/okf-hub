@@ -119,6 +119,10 @@ class HubConfig:
     replica: object = field(default=None, hash=False, compare=False)
     """Clé `replica` telle quelle (§ 4.6.d, rév. 4.8) : validée par
     `okf-hub replica` seul, comme `web`."""
+    http: object = field(default=None, hash=False, compare=False)
+    """Clé `http` telle quelle (§ 4.1, rév. 4.9) : validée par une instance
+    lancée en HTTP seule (`transport_http.HttpConfig`), pour qu'une section mal
+    écrite n'empêche ni l'instance stdio ni `okf-hub web` de démarrer."""
     web: object = field(default=None, hash=False, compare=False)
     """Clé `web` telle quelle (§ 4.1, rév. 4.5) : validée par `okf-hub web` seul
     (`web.acces.WebConfig`), pour qu'une section mal écrite n'empêche pas le
@@ -176,6 +180,7 @@ class HubConfig:
             publish_remote=_remote(raw, path),
             secret_patterns=_motifs(raw, path),
             replica=raw.get("replica"),
+            http=raw.get("http"),
             web=raw.get("web"),
         )
 

@@ -21,7 +21,7 @@ from watchdog.observers import Observer
 from . import hublog
 from .config import HubConfig
 from .errors import IO_ERROR, UNKNOWN_BASE, ToolError
-from .registry import Registry
+from .registry import Registry, signature_bases_dir
 from .tools.common import Sortie
 from .tools import (
     find_tool,
@@ -166,17 +166,26 @@ class HubServer:
     #: lecture ; le mécanisme d'appel, de re-scan et d'erreur reste celui-ci.
     outils: list[ToolSpec] = TOOLS
 
+    #: Une instance qui n'a pas de canal vers son client n'émet pas
+    #: `tools/list_changed` (§ 4.4.f, rév. 4.9) : l'instance HTTP sans session.
+    notifications: bool = True
+
     def __init__(self, config: HubConfig) -> None:
         self.config = config
         self._par_nom = {spec.name: spec for spec in self.outils}
         self.registry = Registry(config)
         self._lock = threading.Lock()
+        #: Un seul parcours de `bases-dir` à la fois dans l'instance ; un appelant
+        #: dont le re-scan est retenu l'attend plutôt que de lire un registre
+        #: que le parcours en cours est en train de remplacer.
+        self._scan_lock = threading.Lock()
         #: Dernier re-scan silencieux **par déclencheur** (§ 4.4.c). Les clés
         #: sont bornées : les noms de `RESCAN_BEFORE`, plus `UNKNOWN_BASE`, plus
         #: `filesystem_watcher` (re-scan automatique par instance, sans état
         #: partagé), plus `web` (pages de `okf-hub web`, § 5 bis.2 : le processus
         #: web n'a pas de session MCP, mais réutilise ce même mécanisme), plus
-        #: `replica` (bascule d'une copie dans la réplique, § 4.6.d).
+        #: `replica` (bascule d'une copie dans la réplique, § 4.6.d). Pour une
+        #: instance HTTP, il vaut pour tous ses appelants (§ 4.4.f).
         self._last_silent_rescan: dict[str, float] = {}
         #: Changement de la liste des bases vu par l'observateur et pas encore
         #: notifié. Son re-scan tourne hors de toute requête, sans session à
@@ -205,16 +214,41 @@ class HubServer:
         d'`UNKNOWN_BASE` : lister puis appeler une base importée dans la foulée
         rendait l'erreur sans nouvelle tentative, alors que la rév. 4 garantit
         l'inverse. Chaque déclencheur garde donc son propre garde-fou anti-spam.
+
+        **Le cooldown ne retient pas un répertoire qui a changé** (rév. 4.9) : si
+        les entrées de `bases-dir` ne sont plus celles du dernier parcours
+        (noms, cibles des liens — `signature_bases_dir`), le re-scan a lieu
+        malgré lui. Le cooldown d'une instance HTTP vaut pour tous ses
+        appelants : sans cette condition, le re-scan d'`UNKNOWN_BASE` consommé par
+        l'un rendait l'erreur à l'autre, la base pourtant sur le disque. Même
+        mécanisme, même point d'entrée, une condition de plus.
         """
+        signature = signature_bases_dir(self.config.bases_dir)
         with self._lock:
             now = time.monotonic()
             last = self._last_silent_rescan.get(trigger)
-            if last is not None and now - last < SILENT_RESCAN_COOLDOWN_S:
-                hublog.info(f"re-scan silencieux ignoré (cooldown) — {trigger}")
-                return False, False
-            self._last_silent_rescan[trigger] = now
+            if (
+                last is not None
+                and now - last < SILENT_RESCAN_COOLDOWN_S
+                and signature == self.registry.signature
+            ):
+                retenu = True
+            else:
+                retenu = False
+                self._last_silent_rescan[trigger] = now
+                # Posée sous le verrou : un second appelant qui arrive avant que le
+                # parcours ne commence ne le recommence pas, il l'attend.
+                self.registry.signature = signature
+        if retenu:
+            hublog.info(f"re-scan silencieux ignoré (cooldown) — {trigger}")
+            # Un parcours déjà en cours est celui que cet appelant attend : il ne
+            # rend la main qu'une fois le registre à jour.
+            with self._scan_lock:
+                pass
+            return False, False
         hublog.info(f"re-scan silencieux déclenché par {trigger}")
-        report = self.registry.scan()
+        with self._scan_lock:
+            report = self.registry.scan()
         if report.changed and trigger == "filesystem_watcher":
             with self._lock:
                 self._list_changed_pending = True
@@ -295,12 +329,12 @@ class HubServer:
                             lambda: spec.run(registry, arguments)
                         )
                     except ToolError as retry_exc:
-                        await _maybe_notify(ctx, notify_changed)
+                        await self._notifier(ctx, notify_changed)
                         return _error(retry_exc)
                     else:
-                        await _maybe_notify(ctx, notify_changed)
+                        await self._notifier(ctx, notify_changed)
                         return _ok(text)
-            await _maybe_notify(ctx, notify_changed)
+            await self._notifier(ctx, notify_changed)
             hublog.info(f"{spec.name} → {exc.code}: {exc.message}")
             return _error(exc)
         except Exception as exc:  # défaillance réelle (§ 5, IO_ERROR)
@@ -309,8 +343,12 @@ class HubServer:
 
         if spec.name == "kb_hub_rescan" and self.registry.last_report.changed:
             notify_changed = True
-        await _maybe_notify(ctx, notify_changed)
+        await self._notifier(ctx, notify_changed)
         return _ok(text)
+
+    async def _notifier(self, ctx: ServerRequestContext, changed: bool) -> None:
+        if self.notifications:
+            await _maybe_notify(ctx, changed)
 
     def stop(self) -> None:
         """Arrête proprement l'observateur filesystem."""

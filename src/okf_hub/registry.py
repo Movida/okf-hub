@@ -44,6 +44,29 @@ PROPOSAL_SUBDIRS: dict[str, str] = {
 }
 
 
+def signature_bases_dir(bases_dir: Path) -> tuple:
+    """Ce qui change quand une base arrive, part ou bascule (§ 4.4.c, rév. 4.9) :
+    le nom de chaque entrée de `bases-dir` et, pour un lien, sa cible. Une
+    lecture du répertoire et un `readlink` par lien, rien de plus. C'est la
+    signature que la réplique compare à chaque bascule (§ 4.6.d), et que le
+    re-scan silencieux compare pour passer outre son cooldown."""
+    if not bases_dir.is_dir():
+        return ()
+    signature = []
+    try:
+        entrees = sorted(bases_dir.iterdir(), key=lambda p: p.name)
+    except OSError:
+        return ()
+    for entree in entrees:
+        if entree.name.startswith("."):
+            continue
+        try:
+            signature.append((entree.name, os.readlink(entree) if entree.is_symlink() else None))
+        except OSError:
+            continue
+    return tuple(signature)
+
+
 @dataclass(frozen=True)
 class Base:
     """Une base enregistrée : un bundle valide découvert dans bases-dir."""
@@ -247,6 +270,8 @@ class Registry:
         outil ne les voit ; seule la garde de confidentialité les lit, pour que
         leurs noms restent des termes privés (`installed`)."""
         self.last_report: RescanReport = RescanReport()
+        self.signature: tuple = ()
+        """Signature de `bases-dir` au dernier parcours (`signature_bases_dir`)."""
 
     # --- découverte ---------------------------------------------------------
 
@@ -255,6 +280,9 @@ class Registry:
         report = RescanReport()
         found: dict[str, Base] = {}
         bases_dir = self.config.bases_dir
+        # Prise avant le parcours : une entrée qui arrive pendant lui fera
+        # différer la signature au prochain appel, et sera vue alors.
+        self.signature = signature_bases_dir(bases_dir)
 
         if not bases_dir.is_dir():
             hublog.warning(f"bases-dir introuvable : {bases_dir}")

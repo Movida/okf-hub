@@ -105,13 +105,7 @@ class WebConfig:
         if "trusted-proxies" in brut:
             if not identite:
                 raise ConfigWebInvalide("web.trusted-proxies n'a de sens qu'en mode équipe (web.identity-header)")
-            liste = brut["trusted-proxies"]
-            if not isinstance(liste, list) or not liste or not all(isinstance(x, str) for x in liste):
-                raise ConfigWebInvalide("web.trusted-proxies : liste non vide d'adresses ou de réseaux attendue")
-            try:
-                proxys = tuple(ipaddress.ip_network(x.strip(), strict=False) for x in liste)
-            except ValueError as exc:
-                raise ConfigWebInvalide(f"web.trusted-proxies : {exc}") from exc
+            proxys = reseaux_de_confiance(brut["trusted-proxies"], "web")
 
         visibilite = brut.get("visibility") or {}
         if not isinstance(visibilite, dict) or not all(
@@ -132,6 +126,17 @@ class WebConfig:
             trusted_proxies=proxys,
             visibility=MappingProxyType({b: frozenset(v) for b, v in visibilite.items()}),
         )
+
+
+def reseaux_de_confiance(liste, cle: str = "web") -> tuple[Reseau, ...]:
+    """Lit `trusted-proxies` : adresses ou réseaux. `cle` : la section, pour le
+    message (`web`, `http`)."""
+    if not isinstance(liste, list) or not liste or not all(isinstance(x, str) for x in liste):
+        raise ConfigWebInvalide(f"{cle}.trusted-proxies : liste non vide d'adresses ou de réseaux attendue")
+    try:
+        return tuple(ipaddress.ip_network(x.strip(), strict=False) for x in liste)
+    except ValueError as exc:
+        raise ConfigWebInvalide(f"{cle}.trusted-proxies : {exc}") from exc
 
 
 def _en_tete(brut: dict, cle: str) -> str | None:

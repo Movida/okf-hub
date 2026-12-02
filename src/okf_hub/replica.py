@@ -42,7 +42,7 @@ from .config import SCOPE_SHARED, HubConfig
 from starlette.datastructures import Headers
 
 from .manifest import ManifestError, load_manifest
-from .registry import Registry
+from .registry import Registry, signature_bases_dir
 from .server import TOOLS, HubServer, ToolSpec
 from .tools import list_tool
 from .web.acces import AccesRefuse, ConfigWebInvalide, WebConfig, bases_visibles, visiteur_de
@@ -99,22 +99,6 @@ def date_copie(lien: Path) -> dt.datetime | None:
         return dt.datetime.fromtimestamp(lien.lstat().st_mtime, tz=dt.timezone.utc)
     except OSError:
         return None
-
-
-def _signature(bases_dir: Path) -> tuple:
-    """Ce qui change à chaque bascule : la cible de chaque lien. Un `readlink`
-    par base, rien de plus à chaque appel."""
-    if not bases_dir.is_dir():
-        return ()
-    sig = []
-    for entree in sorted(bases_dir.iterdir(), key=lambda p: p.name):
-        if entree.name.startswith("."):
-            continue
-        try:
-            sig.append((entree.name, os.readlink(entree) if entree.is_symlink() else None))
-        except OSError:
-            continue
-    return tuple(sig)
 
 
 class ReceptionRefusee(Exception):
@@ -217,17 +201,14 @@ class ReplicaServer(HubServer):
 
     def __init__(self, config: HubConfig, replica: ReplicaConfig) -> None:
         self.replica = replica
-        self._signature_copies: tuple = ()
         self._vues: dict[frozenset[str], Registry] = {}
         super().__init__(config.with_scope(SCOPE_SHARED))
-        self._signature_copies = _signature(self.config.bases_dir)
 
     def _registre_pour(self, ctx) -> Registry:
-        signature = _signature(self.config.bases_dir)
-        if signature != self._signature_copies:
-            rescanne, _ = self._silent_rescan("replica")
-            if rescanne:
-                self._signature_copies = signature
+        # La signature est celle du registre (`signature_bases_dir`) : le re-scan
+        # silencieux la compare aussi, pour passer outre son cooldown (§ 4.4.c).
+        if signature_bases_dir(self.config.bases_dir) != self.registry.signature:
+            self._silent_rescan("replica")
         requete = getattr(ctx, "request", None)
         try:
             visiteur = visiteur_de(
