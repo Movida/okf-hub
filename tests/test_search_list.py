@@ -133,6 +133,21 @@ def test_extraits_avec_contexte_et_plafond_par_document(hub, make_bundle, regist
     assert out.count("  L") <= 3
 
 
+def test_lignes_touchees_consecutives_extraits_bornes(hub, make_bundle, registry):
+    """Un index où chaque ligne touche ne fait pas un extrait géant : chaque
+    extrait reste sous MAX_EXCERPT_LINES et aucune ligne n'est répétée."""
+    lignes = "\n".join(f"- cible {i}" for i in range(200))
+    build(make_bundle, registry, {"a.md": "# A\n\n" + lignes + "\n"})
+    out = search_tool.run(registry, {"base": "ma-base", "query": "cible"})
+    plages = [tuple(map(int, m)) for m in re.findall(r"  L(\d+)-(\d+)", out)]
+    assert 1 <= len(plages) <= search_tool.MAX_EXCERPTS_PER_DOC
+    for debut, fin in plages:
+        assert fin - debut + 1 <= search_tool.MAX_EXCERPT_LINES
+    for (_, fin), (debut, _) in zip(plages, plages[1:]):
+        assert debut > fin
+    assert len(out) < CHAR_CAP
+
+
 def test_frontmatter_limite_a_title_dates_tags(hub, make_bundle, registry):
     build(
         make_bundle, registry,
@@ -422,6 +437,26 @@ def test_budgeted_writer_emet_toujours_le_premier_bloc():
     w = BudgetedWriter(char_cap=10)
     assert w.add("x" * 500)
     assert "x" * 500 in w.render()
+
+
+def test_budgeted_writer_emet_le_premier_bloc_meme_apres_un_en_tete():
+    """Un en-tête forcé ne compte pas comme premier bloc : sans quoi un premier
+    résultat trop gros laissait une sortie faite des seuls en-têtes."""
+    w = BudgetedWriter(char_cap=10)
+    w.add_forced("3 résultat(s)")
+    assert w.add("x" * 500)
+    assert not w.add("y")
+    assert "x" * 500 in w.render()
+
+
+def test_kb_search_multi_bases_rend_un_extrait_meme_si_le_premier_est_enorme(
+    hub, make_bundle, registry, monkeypatch
+):
+    build(make_bundle, registry, {"a.md": "# A\n\n" + "cible " + "z" * 300 + "\n"})
+    monkeypatch.setattr("okf_hub.tools.search_tool.BudgetedWriter",
+                        lambda: BudgetedWriter(char_cap=50))
+    out = search_tool.run(registry, {"base": ["ma-base"], "query": "cible"})
+    assert "a.md" in out
 
 
 # --- kb_governance -----------------------------------------------------------

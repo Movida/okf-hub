@@ -57,6 +57,7 @@ class BudgetedWriter:
         self._size = 0
         self.truncated = False
         self.dropped = 0
+        self._added = 0  # blocs reçus par add(), hors en-têtes forcés
 
     @property
     def remaining(self) -> int:
@@ -70,12 +71,15 @@ class BudgetedWriter:
         cost = len(block) + 1
         # Un premier bloc plus gros que le budget entier est tout de même émis :
         # mieux vaut une sortie trop longue que vide.
-        if self._size and self._size + cost > self.char_cap:
+        # Les en-têtes forcés ne comptent pas : derrière eux, un premier
+        # résultat trop gros rendait une sortie faite des seuls en-têtes.
+        if self._added and self._size + cost > self.char_cap:
             self.truncated = True
             self.dropped += 1
             return False
         self._blocks.append(block)
         self._size += cost
+        self._added += 1
         return True
 
     def add_forced(self, block: str) -> None:
