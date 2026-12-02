@@ -20,6 +20,13 @@ from okf_hub.errors import INVALID_INPUT, ToolError
 from okf_hub.textutil import CHAR_CAP
 from okf_hub.tools import list_tool, proposal_status_tool, propose_tool, search_tool
 
+@pytest.fixture
+def sans_borne_de_ligne(monkeypatch):
+    """Le budget de sortie, isolé de la borne de longueur d'une ligne d'extrait :
+    les documents de ces tests sont gros par une seule ligne."""
+    monkeypatch.setattr(search_tool, "MAX_EXCERPT_LINE_CHARS", 10**9)
+
+
 from conftest import git
 
 
@@ -135,6 +142,7 @@ def test_le_plafond_est_partage_et_le_corpus_le_remplit_d_abord(hub, make_bundle
     assert f"### {pid}" not in plein
 
 
+@pytest.mark.usefixtures("sans_borne_de_ligne")
 def test_meme_budget_de_sortie_que_la_recherche_normale(hub, make_bundle, registry):
     gros = "cible " + ("remplissage " * 900)
     base(make_bundle, registry, {f"doc{i:02d}.md": f"# Doc {i}\n\n{gros}\n" for i in range(6)})

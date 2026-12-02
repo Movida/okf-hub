@@ -11,6 +11,13 @@ from okf_hub.governance import DRAFT_BANNER
 from okf_hub.textutil import CHAR_CAP, BudgetedWriter
 from okf_hub.tools import governance_tool, list_tool, read_tool, search_tool
 
+@pytest.fixture
+def sans_borne_de_ligne(monkeypatch):
+    """Le budget de sortie, isolé de la borne de longueur d'une ligne d'extrait :
+    les documents de ces tests sont gros par une seule ligne."""
+    monkeypatch.setattr(search_tool, "MAX_EXCERPT_LINE_CHARS", 10**9)
+
+
 
 def build(make_bundle, registry, docs: dict[str, str], **manifest):
     b = make_bundle("ma-base", name="ma-base", git_init=False, **manifest)
@@ -148,6 +155,27 @@ def test_lignes_touchees_consecutives_extraits_bornes(hub, make_bundle, registry
     assert len(out) < CHAR_CAP
 
 
+def test_occurrence_dans_le_frontmatter_nommee_pas_recopiee(hub, make_bundle, registry):
+    """Un champ du frontmatter long d'une seule ligne n'est pas recopié en
+    extrait : la sortie nomme le champ, et seul le corps donne des extraits."""
+    longue = "cible " + "x" * 5000
+    build(
+        make_bundle, registry,
+        {"a.md": f"---\ntitle: Titre A\nsources: '{longue}'\n---\n\n# A\n\nune cible dans le corps\n"},
+    )
+    out = search_tool.run(registry, {"base": "ma-base", "query": "cible"})
+    assert "trouvé dans le frontmatter : sources" in out
+    assert "x" * 500 not in out
+    assert "une cible dans le corps" in out
+
+
+def test_ligne_d_extrait_bornee(hub, make_bundle, registry):
+    build(make_bundle, registry, {"a.md": "# A\n\n| cible | " + "y" * 5000 + " |\n"})
+    out = search_tool.run(registry, {"base": "ma-base", "query": "cible"})
+    assert "a.md" in out
+    assert "y" * (search_tool.MAX_EXCERPT_LINE_CHARS + 1) not in out
+
+
 def test_frontmatter_limite_a_title_dates_tags(hub, make_bundle, registry):
     build(
         make_bundle, registry,
@@ -205,6 +233,7 @@ def test_exclusions_transverses(hub, make_bundle, registry):
     assert registry.get("ma-base").count_documents() == 2  # a.md + exemple.md
 
 
+@pytest.mark.usefixtures("sans_borne_de_ligne")
 def test_troncature_de_recherche_signalee(hub, make_bundle, registry):
     gros = "cible " + ("remplissage " * 900)
     docs = {f"doc{i:02d}.md": f"---\ntitle: Doc {i}\n---\n\n# Doc {i}\n\n{gros}\n" for i in range(25)}
@@ -655,6 +684,7 @@ def test_budgeted_writer_ne_retente_pas_un_bloc_plus_petit_apres_troncature():
     assert "c" not in rendu.split("\n")[0]  # absent du seul bloc émis
 
 
+@pytest.mark.usefixtures("sans_borne_de_ligne")
 def test_max_results_plus_eleve_ne_fait_pas_remonter_un_resultat_masque_par_le_budget(
     hub, make_bundle, registry
 ):
@@ -692,6 +722,7 @@ def test_max_results_plus_eleve_ne_fait_pas_remonter_un_resultat_masque_par_le_b
     assert "[résultats tronqués" in out_8
 
 
+@pytest.mark.usefixtures("sans_borne_de_ligne")
 def test_message_de_troncature_n_oriente_pas_vers_max_results(hub, make_bundle, registry):
     """Le message par défaut de `BudgetedWriter` conseillait « réduisez
     max_results » — un remède qui ne change jamais ce qui est affiché (cf.

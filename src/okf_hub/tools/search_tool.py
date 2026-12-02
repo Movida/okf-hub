@@ -32,6 +32,10 @@ MAX_EXCERPTS_PER_DOC = 3
 #: de plus d'une centaine de lignes, qui dépassait à lui seul le plafond de
 #: sortie : la recherche ne rendait alors plus aucun extrait.
 MAX_EXCERPT_LINES = 4 * CONTEXT_LINES + 1
+#: Longueur maximale d'une ligne d'extrait. Une ligne de table ou un paragraphe
+#: sans retour peut dépasser plusieurs milliers de caractères : recopiée telle
+#: quelle, elle occupait seule le plafond de sortie.
+MAX_EXCERPT_LINE_CHARS = 400
 
 SECTION_LABEL_MAX = 120
 CONCERNS_DISPLAY_MAX = 200
@@ -170,7 +174,9 @@ def _excerpts(
                 heading.normalized if heading else PREAMBLE_LABEL, SECTION_LABEL_MAX
             )
             ancre += f" § {label}"
-        body = "\n".join(lines[start - 1 : end])
+        body = "\n".join(
+            truncate_chars(ligne, MAX_EXCERPT_LINE_CHARS) for ligne in lines[start - 1 : end]
+        )
         out.append(
             ancre + "\n           | " + body.replace("\n", "\n           | ")
         )
@@ -186,7 +192,16 @@ def _render(base: Base, doc: DocHits) -> str:
     digest = frontmatter_digest(parsed.frontmatter)
     if digest:
         parts.append(f"frontmatter : {digest}")
-    parts.extend(_excerpts(text, doc.lines))
+    # Comme pour une proposition : une occurrence dans le frontmatter est
+    # signalée par le nom de son champ, jamais recopiée — un extrait y aurait
+    # rendu des champs entiers (sources, description…) que le résumé limite
+    # au titre, aux dates et aux tags (§ 5.2).
+    debut = parsed.body_offset + 1  # première ligne du corps, en base 1
+    champs = _champs_touches(text, doc.lines, parsed.body_offset) if parsed.body_offset else []
+    if champs:
+        parts.append("trouvé dans le frontmatter : " + ", ".join(champs))
+    corps = [n for n in doc.lines if n >= debut]
+    parts.extend(_excerpts(text, corps, first_line=debut))
     return "\n".join(parts)
 
 
