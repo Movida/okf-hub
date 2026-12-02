@@ -1,4 +1,4 @@
-"""Point d'entrée : serveur MCP en transport stdio (§ 4.3)."""
+"""Point d'entrée : serveur MCP, en stdio (§ 4.3) ou, depuis la rév. 4.9, en HTTP (§ 4.4.f)."""
 
 from __future__ import annotations
 
@@ -15,6 +15,8 @@ from . import bootstrap, hublog, remote_sync
 from .config import SCOPES, HubConfig
 from .server import HubServer
 
+TRANSPORTS = ("stdio", "http")
+
 
 def _default_hub_root() -> Path:
     env = os.environ.get("OKF_HUB_ROOT")
@@ -27,7 +29,7 @@ def _default_hub_root() -> Path:
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="okf-hub",
-        description="Serveur MCP du OKF Bundle Hub (transport stdio).",
+        description="Serveur MCP du OKF Bundle Hub (transport stdio, ou HTTP avec --transport http).",
     )
     parser.add_argument(
         "--hub-root",
@@ -48,6 +50,15 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Périmètre de l'instance (§ 4.6.b) : « shared » ne voit que les bases "
         "de `shared-bases` (hub-config.local.yaml), « private » que les autres. "
         "Sans cette option, toutes les bases.",
+    )
+    parser.add_argument(
+        "--transport",
+        choices=TRANSPORTS,
+        default="stdio",
+        help="Transport MCP de l'instance (§ 4.4.f) : « stdio » (défaut, une instance "
+        "par client) ou « http » (un processus permanent, MCP streamable HTTP sur "
+        "/mcp, sans session ; adresse, port et pairs admis dans la clé `http` de "
+        "hub-config.local.yaml).",
     )
     sous_commandes = parser.add_subparsers(dest="command")
     setup_parser = sous_commandes.add_parser(
@@ -107,7 +118,13 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--dry-run", action="store_true",
         help="Passe les gardes sans rien envoyer.",
     )
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if args.command and args.transport != "stdio":
+        parser.error(
+            f"--transport {args.transport} ne vaut que pour le serveur MCP lui-même, "
+            f"pas pour « {args.command} »"
+        )
+    return args
 
 
 async def _tee_read_stream(source, sink) -> None:
@@ -188,10 +205,21 @@ def main(argv: list[str] | None = None) -> int:
 
         return publish_main(config, args.base, dry_run=args.dry_run)
 
+    http = None
+    if args.transport == "http":
+        from .transport_http import ConfigHttpInvalide, HttpConfig
+
+        try:
+            http = HttpConfig.depuis(config.http)
+        except ConfigHttpInvalide as exc:
+            print(f"okf-hub --transport http : configuration invalide : {exc}", file=sys.stderr)
+            return 2
+
     hublog.info(
         f"démarrage — hub_root={config.hub_root} bases_dir={config.bases_dir} "
         f"read_toc_threshold={config.read_toc_threshold}"
         + (f" scope={config.scope}" if config.scope else "")
+        + f" transport={args.transport}"
     )
 
     # Les bases livrées avec le hub (bundles/) sont installées avant la
@@ -209,6 +237,16 @@ def main(argv: list[str] | None = None) -> int:
     # empêcher le démarrage, voir remote_sync.py.
     if config.sync_on_start:
         remote_sync.sync_all(config)
+
+    if http is not None:
+        # Même instance, autre transport (§ 4.4.f) : tout ce qui précède vaut tel quel.
+        from .transport_http import main as http_main
+
+        try:
+            return http_main(config, http, verbose=args.verbose)
+        finally:
+            hublog.info("arrêt")
+            hublog.close()
 
     hub = HubServer(config)
     try:
