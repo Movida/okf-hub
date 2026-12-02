@@ -309,8 +309,10 @@ s'affiche quand même.
 
 ## Connecter un client Claude
 
-Le transport est **stdio** : chaque client connecté lance sa propre instance du
-serveur.
+Deux transports, pour la même instance : **stdio** (défaut) — chaque client
+connecté lance sa propre instance du serveur — ou **HTTP** (`--transport http`,
+rév. 4.9) — un processus permanent que les clients joignent par une adresse
+(« Une instance HTTP », plus bas).
 
 ### Claude Code
 
@@ -378,6 +380,87 @@ Le client doit lancer le serveur *à l'intérieur* du conteneur :
 
 `-i` est indispensable : sans lui, stdin est fermé et la poignée de main MCP
 échoue sans message.
+
+### Une instance HTTP (un processus permanent)
+
+```sh
+okf-hub --hub-root <racine du hub> --transport http        # http://127.0.0.1:8079/mcp
+```
+
+C'est la même instance que celle de stdio — mêmes outils (`kb_propose` et
+`kb_hub_rescan` compris), mêmes sorties, mêmes erreurs, même périmètre
+(`--scope`) —, servie en MCP *streamable HTTP* sur `/mcp`, et sur rien d'autre.
+Un seul processus, quel que soit le nombre de clients : c'est la réponse aux
+clients, ou aux passerelles MCP, qui ne ferment pas leur session et laissent
+s'accumuler une instance stdio par session. Adresse, port et pairs admis se règlent
+dans la clé `http` de `hub-config.local.yaml` (jamais versionné) :
+
+```yaml
+http:
+  host: 127.0.0.1                # défaut ; 0.0.0.0 dans un conteneur
+  port: 8079                     # défaut
+  trusted-proxies: [172.18.0.5]  # défaut : 127.0.0.0/8 et ::1
+```
+
+Connexion d'un client :
+
+```sh
+claude mcp add --transport http okf-hub http://127.0.0.1:8079/mcp    # Claude Code
+```
+
+ou, dans `.mcp.json` : `{"mcpServers": {"okf-hub": {"type": "http", "url": "http://127.0.0.1:8079/mcp"}}}`.
+Une passerelle MCP y pointe de même son entrée `okf-hub`.
+
+**Mode local, le seul servi pour l'instant.** Aucune authentification : l'appelant
+est l'opérateur, qui voit toutes les bases du périmètre. La garde est
+l'adresse du pair : seules les connexions venues d'une adresse de
+`trusted-proxies` sont acceptées, les autres refusées avant MCP. Par défaut, le
+bouclage ; pour une **passerelle dans un autre conteneur**, l'instance écoute
+sur une adresse que le conteneur joint (`host: 0.0.0.0`) et `trusted-proxies`
+nomme l'adresse de la passerelle — et d'elle seule : nommer un pair remplace le
+défaut. Ne jamais ouvrir `trusted-proxies` à un réseau où une machine tierce
+peut se connecter : elle lirait et alimenterait toutes les bases. L'en-tête
+`Origin` est validé à chaque requête (une page ouverte dans le navigateur du
+poste ne peut pas appeler l'instance : rebinding DNS) ; un client sans navigateur
+n'en envoie pas. Seule la méthode `POST` de `/mcp` répond.
+
+Les clés du mode équipe (`identity-header`, `groups-header`, `visibility`,
+`propose`) sont refusées au démarrage avec leur motif : l'identité des appelants
+est l'étape suivante de la rév. 4.9, et servir sans elle ouvrirait toutes les
+bases à qui joindrait le port.
+
+**Sans session.** Rien n'est gardé par client : chaque requête porte un appel et
+reçoit sa réponse. Un redémarrage de l'instance ne coûte au client que l'appel en
+cours, sans reconnexion à faire ; l'arrêter ne laisse rien à expirer. Hors d'une
+réponse, il n'y a pas de canal du serveur vers le client : **aucune notification
+`tools/list_changed`** n'est émise, et la description de `kb_list` d'un client qui
+ne redemande pas la liste des outils peut rester périmée (cosmétique, comme avec
+stdio). Les *contenus* sont toujours à jour : les re-scans ci-dessous tiennent.
+
+**Exploitation.** Un processus à relancer à la main ou par une unité de service,
+sur le modèle de `okf-hub web` :
+
+```ini
+# ~/.config/systemd/user/okf-hub-http.service
+[Unit]
+Description=okf-hub : instance MCP en HTTP (mode local)
+
+[Service]
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=<venv du hub>/bin/okf-hub --hub-root <racine du hub> --transport http
+Restart=on-failure
+RestartPreventExitStatus=2     # configuration invalide : relancer n'y change rien
+
+[Install]
+WantedBy=default.target
+```
+
+Après une mise à jour du hub, la relancer. Une exception dans un outil reste une erreur de
+cet appel (`IO_ERROR`) ; la mort du processus interrompt les appels en cours de
+tous les clients, et ne laisse que ce qu'elle laissait déjà : un verrou libéré par
+le noyau, au pire une proposition écrite et non commitée, rattrapée par la
+réconciliation. Le journal est `hub.log`, comme pour stdio ; `--verbose` le
+duplique sur la sortie d'erreur, et fait parler uvicorn.
 
 ### Vérifier
 
@@ -465,7 +548,8 @@ visible dès le prochain `kb_list` ou `kb_hub_rescan`.
 
 Le transport stdio implique qu'**une instance du serveur tourne par client
 connecté**. Plusieurs processus opèrent donc simultanément sur les mêmes dépôts
-git. Conséquences pratiques :
+git. Conséquences pratiques (une instance HTTP, elle, sert tous ses clients : mêmes
+règles, voir « Une instance HTTP » et ci-dessous) :
 
 ### Chaque instance découvre les bases pour elle-même
 
@@ -481,6 +565,15 @@ devient visible sans intervention :
 Les deux comptent leur cooldown séparément : lister puis appeler dans la foulée
 une base importée entre-temps fonctionne, le premier appel ne consomme pas le
 re-scan du second.
+
+**Le cooldown ne retient pas une base arrivée** (rév. 4.9) : un re-scan qu'il
+retiendrait a lieu quand même si les entrées de `bases-dir` ont changé depuis le
+dernier parcours — leurs noms, et la cible de celles qui sont des liens. Le
+cooldown d'une instance HTTP vaut pour tous ses appelants, et le re-scan
+d'`UNKNOWN_BASE` consommé par l'un aurait rendu l'erreur à l'autre, la base
+pourtant sur le disque. Une base dont le répertoire existait déjà (vide, en cours
+de clonage) et se remplit sans que ses entrées de `bases-dir` changent reste, elle,
+sous le cooldown : cinq secondes, ou `kb_hub_rescan`.
 
 `kb_hub_rescan` reste utile pour *voir le rapport* d'un import — bundles rejetés
 avec leur motif, collisions de `name` — pas pour rafraîchir.
@@ -645,6 +738,7 @@ cat bases/<nom>/proposals/rejected/prop-2026-08-30-a3f2.md
 ### `submitted_by` n'est pas authentifié
 
 C'est un champ déclaratif. Il ne doit peser dans aucune décision d'intégration.
+Une instance HTTP en mode local n'y change rien : elle n'authentifie personne.
 
 ### Aucun push automatique
 
@@ -900,6 +994,13 @@ secret-patterns: ['MONORG-[0-9A-F]{32}']
 agent-review: [ma-base-partagee]
 ranger-min-pending: 5
 ranger-max-wait-hours: 24
+
+# Instance servie en HTTP (« Une instance HTTP ») : lue par `--transport http`
+# seulement, une section mal écrite n'empêche ni stdio ni `okf-hub web`.
+http:
+  host: 127.0.0.1
+  port: 8079
+  trusted-proxies: [172.18.0.5]
 ```
 
 Le niveau d'une base se décide ici, jamais dans la base : le gestionnaire écrit
@@ -935,7 +1036,8 @@ forger de faux trailers.
 
 ```
 src/okf_hub/
-├── __main__.py     point d'entrée stdio
+├── __main__.py     point d'entrée : stdio, ou HTTP avec --transport http
+├── transport_http.py  instance servie en HTTP : clé `http`, gardes (pair, Origin, route)
 ├── server.py       câblage MCP, re-scan (kb_list et UNKNOWN_BASE), notifications
 ├── config.py       hub-config.yaml
 ├── registry.py     découverte, corpus, exclusions, confinement des chemins

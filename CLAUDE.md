@@ -11,7 +11,7 @@ séparés clonés dans `bases/` (non versionnés ici).
 
 | Document | Quand le lire |
 |---|---|
-| [`docs/SPEC-okf-bundle-hub-v0.md`](docs/SPEC-okf-bundle-hub-v0.md) | **La spécification. Elle fait autorité.** Rév. 4.7 : chaque amendement est intégré section par section, son § 12 en donne la carte. Tous les renvois « § x.y » du code y renvoient. À lire avant toute modification de comportement. |
+| [`docs/SPEC-okf-bundle-hub-v0.md`](docs/SPEC-okf-bundle-hub-v0.md) | **La spécification. Elle fait autorité.** Rév. 4.9 : chaque amendement est intégré section par section, son § 12 en donne la carte. Tous les renvois « § x.y » du code y renvoient. À lire avant toute modification de comportement. |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Pourquoi le code est ce qu'il est : choix d'implémentation, mécanismes de correction, **écarts assumés**, traçabilité test ↔ exigence. |
 | [`docs/API.md`](docs/API.md) | Contrat exact des huit outils `kb_*` : schémas, sorties, erreurs, séquences typiques. |
 | [`docs/J0-verification-okf.md`](docs/J0-verification-okf.md) | Ce que dit la spec OKF externe, et les trois points où elle diverge de celle du hub. |
@@ -125,7 +125,10 @@ un compteur commun laissait un `kb_list` étouffer le re-scan compensatoire
 d'`UNKNOWN_BASE`, post-mortem en `ARCHITECTURE.md` § 5 bis. Un second
 déclencheur se branche dans `server.RESCAN_BEFORE`, jamais dans un module de
 `tools/` — qui n'a ni le cooldown ni la session à notifier. C'est le *mécanisme*
-que la rév. 4.1 interdit de dupliquer. Le processus `okf-hub web`, qui n'a pas
+que la rév. 4.1 interdit de dupliquer. Depuis la rév. 4.9, le cooldown ne retient
+pas un re-scan quand la signature de `bases-dir` a changé
+(`registry.signature_bases_dir`, § 4.4.c) : la condition vit dans
+`_silent_rescan`, nulle part ailleurs — la réplique n'a plus de signature à elle. Le processus `okf-hub web`, qui n'a pas
 de session MCP, réutilise ce même mécanisme sous le déclencheur `web`, câblé
 dans `__main__.py` : il n'en tient pas un second.
 
@@ -143,7 +146,7 @@ de l'instance.
 ## Vérifier avant de conclure
 
 ```sh
-uv run pytest -q                 # 668 tests, dont la boucle de stress
+uv run pytest -q                 # 783 tests, dont la boucle de stress
 uv run pytest -q -m "not slow"   # sans le test deux processus × 25 itérations
 ```
 

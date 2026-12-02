@@ -29,13 +29,20 @@ La spécification (§ 10.1) laissait ces choix ouverts.
 
 ```
 src/okf_hub/
-├── __main__.py     Point d'entrée stdio. Charge la config, ouvre le journal,
-│                   instancie HubServer, lance anyio.
+├── __main__.py     Point d'entrée. Charge la config, ouvre le journal,
+│                   instancie HubServer, lance anyio (stdio) ou, avec
+│                   `--transport http`, l'instance HTTP (rév. 4.9).
 ├── server.py       Câblage MCP. Dispatch des outils, conversion ToolError →
 │                   isError, re-scan silencieux (avant kb_list et sur
 │                   UNKNOWN_BASE — un mécanisme, un cooldown, un compteur par
-│                   déclencheur, § 4.4.c rév. 4.2, cf. § 5 bis), émission de
-│                   tools/list_changed.
+│                   déclencheur, § 4.4.c rév. 4.2, cf. § 5 bis ; passé outre
+│                   quand `bases-dir` a changé, rév. 4.9), émission de
+│                   tools/list_changed (sauf instance sans session).
+├── transport_http.py  Instance servie en HTTP (rév. 4.9, § 4.4.f, § 4.7) : clé
+│                   `http`, `ServeurHttp`, `FiltreAcces` (pair, Origin, route,
+│                   méthode — repris par la réplique, qui n'en prend que le
+│                   pair), `application_mcp` (le transport streamable HTTP,
+│                   construit à un seul endroit).
 │
 ├── config.py       hub-config.yaml, surchargé par hub-config.local.yaml
 │                   (jamais versionné) → HubConfig (immuable).
@@ -285,7 +292,9 @@ ou aux mécanismes du § 4.4.b. **Les écarts 5.1, 5.2 et 5.4 ont été remonté
 propriétaire du projet et acceptés.** Le § 5.3 ne relève ni du § 1 ni du
 § 4.4.b — c'est un écart au § 4.3 — mais il est demandé par le propriétaire et
 recensé ici au même titre : un écart qui ne figure pas dans cette liste est un
-bug. Le § 5 bis documente un cas distinct : un bug de l'amendement rév. 4.1,
+bug. Le § 5.5 est un écart **provisoire**, au § 4.1 de la rév. 4.9 : la livraison
+par étapes laisse le mode équipe pour la suivante, et il est à lever avec elle. Le
+§ 5 bis documente un cas distinct : un bug de l'amendement rév. 4.1,
 remonté puis corrigé **dans la spec elle-même** (rév. 4.2), pas laissé en écart
 de code.
 
@@ -636,6 +645,21 @@ du 2026-11-08 : faire rendre à `_charger_round_trip` un refus quand aucune
 configuration ne reproduit l'original, et rendre l'émission entière à la
 place de `_assembler`. `_verifier_hors_cibles` peut rester : sur une émission
 fidèle, il ne refuse que ce qui était déjà une perte.
+
+### 5.5 Clés du mode équipe refusées dans la clé `http` (provisoire, rév. 4.9)
+
+La spec (§ 4.1, § 4.7) donne à la clé `http` les clés du mode équipe —
+`identity-header`, `groups-header`, `visibility`, `propose`. L'étape 1 de la
+rév. 4.9 ne sert que le mode local : `HttpConfig.depuis` refuse ces clés, avec
+leur motif, au lieu de les lire. **Motif** : les accepter sans appliquer
+l'identité, la visibilité et le droit `propose` ferait d'une instance qu'on croit
+fermée une instance ouverte à toutes ses bases pour qui joindrait le port ; un
+refus au démarrage est la seule forme sûre d'un mode qui n'existe pas encore.
+**Mesure** : `test_les_cles_du_mode_equipe_sont_refusees_pas_ignorees`.
+**Pour l'annuler** : l'étape 2 (mode équipe) retire `CLES_EQUIPE` de
+`transport_http.py` et construit `WebConfig` avec ces clés ; `admettre` et
+`FiltreAcces` passent déjà par `visiteur_de` quand `acces.equipe`, et
+`HttpConfig.acces` est déjà le `WebConfig` de `web` et de la réplique.
 
 ## 5 bis. Post-mortem — cooldown de re-scan : bug de l'amendement rév. 4.1, corrigé par la rév. 4.2
 
@@ -1088,7 +1112,7 @@ périmètre d'une instance, dont dépendent la publication et la réplique.
 | Visibilité | `Registry.vue(noms)` : un registre réduit, gardé par ensemble de bases visibles tant que le registre ne change pas | Tous les outils lisent le registre qu'on leur passe : une base absente de la vue est absente partout, références entre bases comprises. Garder la vue garde son moteur de lecture (`Lecteur.de`), sans recharger les modèles à chaque appel. |
 | Double barrière | L'instance tourne en `--scope shared` ; `receive` refuse une base absente de `shared-bases` | Une base poussée par erreur, ou posée à la main dans `bases-dir`, n'est pas servie. |
 | Copies | `git clone --no-local` dans `bases-dir/.copies/` (caché, jamais scanné), lien posé par `os.replace` ; deux copies gardées | La bascule est atomique ; une lecture qui a résolu l'ancienne copie la finit ; `--no-local` ne partage aucun objet avec le dépôt reçu, qu'un push suivant modifie. |
-| Détection | Signature = cible de chaque lien de `bases-dir`, comparée à chaque appel ; si elle change, re-scan silencieux sous le déclencheur `replica` | Aucun démon, aucune surveillance (§ 4.4) ; un `readlink` par base et par appel. Sous le cooldown, une bascule très rapprochée est vue cinq secondes plus tard, l'ancienne copie servant entre-temps. |
+| Détection | Signature = nom et cible de chaque entrée de `bases-dir` (`registry.signature_bases_dir`, gardée par `Registry.signature`), comparée à chaque appel ; si elle change, re-scan silencieux sous le déclencheur `replica` | Aucun démon, aucune surveillance (§ 4.4) ; un `readlink` par base et par appel. Depuis la rév. 4.9 le cooldown ne retient plus une signature changée : une bascule très rapprochée est vue à l'appel suivant (avant, cinq secondes plus tard), et la réplique n'a plus de signature à elle. |
 | `kb_list` | Celui du hub, suivi de la date de chaque copie (date du lien, posé à la bascule) | Qui lit sait de quand date ce qu'il lit. |
 
 **Données d'une fiche (§ 3.5, § 5.8).** `lecture/profil.py` (clé `data`),
@@ -1119,6 +1143,31 @@ périmètre d'une instance, dont dépendent la publication et la réplique.
 | Isolement des niveaux | Hors de l'outil : instance MCP `--scope shared`, et accès fichiers limité par l'opérateur | `okf-review` ne lit qu'une base à la fois ; ce qu'une session lit d'autre dépend de ce qu'on lui ouvre. |
 | Lancement sans humain | `bin/okf-ranger` (`ranger.py`) : une session `claude -p` par base aux deux clés **qui a des propositions en attente et atteint le seuil** (`ranger-min-pending`, 5, ou la plus ancienne depuis `ranger-max-wait-hours`, 24 h ; date illisible = ancienne ; `--sans-seuil`) ; `Read`, `Glob`, `Grep` et `Bash(<chemin absolu de bin/okf-review>:*)` seuls permis, `acceptEdits` dans un dossier de plans jetable qui sert de dossier courant, `Edit`/`Write` refusés sous le hub ; `OKF_REVIEW_AGENT` posé | Mesuré sur un poste (15/11) : sans ces permissions, la session non interactive ne range rien ; les commandes composées sont refusées même quand chaque partie est permise, d'où la consigne « une commande à la fois ». Le corpus n'est écrit que par `resolve --agent`. |
 | `OKF_REVIEW_AGENT` | Posée, `okf-review resolve` exige `--agent` de cette valeur et `reconcile --apply` est refusé | La permission « exécuter okf-review » couvrirait sinon une résolution en mode humain, signée par le plan du modèle. |
+
+---
+
+## 6 duodecies. Décisions d'implémentation de la rév. 4.9 — l'instance HTTP, mode local
+
+Origine : décision du propriétaire du 02/12/2026 (spec § 4.4.f, § 4.7). La rév. 4.9
+se livre en trois changements ; celui-ci est le premier : le transport HTTP de
+l'instance du § 4.4, en mode local, et le re-scan que le cooldown ne retient pas.
+Le mode équipe et la boîte de dépôt de la réplique suivent.
+
+| Point | Décision | Motif |
+|---|---|---|
+| Une instance, pas une application de plus | `--transport http` : `__main__` fait ce qu'il faisait (configuration, bases livrées, synchronisation, journal) puis passe à `transport_http.main` au lieu de `_serve` ; `ServeurHttp(HubServer)` ne change que `notifications = False` | « Un transport de plus, pas une API » (§ 1.2) : les outils, les erreurs, le re-scan et la concurrence sont ceux de stdio, sans une ligne dupliquée. |
+| Réutilisation de la réplique | `application_mcp` (le `streamable_http_app` sans état, réponses JSON) et `FiltreAcces` (le filtre ASGI de pair) sortent de `replica.py` dans `transport_http.py`, que la réplique importe | Un transport construit à un seul endroit ; un second mécanisme de refus avant MCP serait un bug. La réplique n'en prend que le garde de pair : son comportement ne change pas. |
+| Gardes | Dans l'ordre : pair (`trusted-proxies`, adresse de la connexion), `Origin`, route (`/mcp`), méthode (`POST`) ; 403, 403, 404, 405 | Le pair est jugé d'abord : une connexion refusée n'apprend rien, pas même quelles routes existent. |
+| `Origin` | Absente : admise (un client sans navigateur n'en envoie pas). Présente : servie si son nom d'hôte est une adresse de bouclage (nom ou IP) ou l'adresse d'écoute nommée ; `null`, tout schéma hors http(s) et tout autre nom refusés ; le port ne compte pas | « Une origine qu'elle ne sert pas » (§ 4.7) : le rebinding DNS présente l'origine de la page, jamais celle du hub. Un jocker d'écoute (`0.0.0.0`, `::`) ne nomme aucune origine. |
+| Pas la validation du SDK | `TransportSecuritySettings(enable_dns_rebinding_protection=False)` passé explicitement | Celle du SDK n'existe qu'en bouclage et exige aussi un `Host` connu : elle refuserait une passerelle qui appelle l'instance par le nom de son conteneur. Sans réglage, le SDK la réactiverait seul sur `host: 127.0.0.1`. |
+| `POST` seulement | `GET` et `DELETE` sur `/mcp` : 405, `Allow: POST` | Sans session, le serveur n'a ni flux à offrir au client ni session à clore ; le SDK, lui, ouvrirait sur `GET` un flux qui ne porterait jamais rien et retiendrait la connexion (constaté : un `GET` reste ouvert). 405 est la réponse que le transport prévoit pour un serveur sans flux. |
+| Hôte d'écoute | Libre en mode local : la garde est le pair, pas l'adresse. Défaut bouclage | Contrairement à `okf-hub web`, qui exige le bouclage faute de pair à juger, l'instance HTTP doit pouvoir écouter dans un conteneur pour une passerelle d'un autre conteneur (§ 4.7). Écouter sur `0.0.0.0` avec le `trusted-proxies` par défaut n'admet que le bouclage. |
+| `kb_hub_rescan` | Offert, comme en stdio | Mode local : l'appelant est l'opérateur (§ 4.7). Il ne notifie rien (pas de session) ; son rapport est la réponse. |
+| Sans notification | `HubServer.notifications` ; `_notifier` remplace `_maybe_notify` dans `on_call_tool` | Aucun canal serveur → client hors d'une réponse (§ 4.4.f) : on n'essaie pas, plutôt que de journaliser un échec à chaque re-scan. La correction n'en dépend pas (§ 4.2). |
+| Configuration | `HubConfig.http` (brute, comme `web` et `replica`), validée par `HttpConfig.depuis` au lancement en HTTP seulement ; échec = code 2 avec le motif | Une section mal écrite n'empêche ni stdio ni `okf-hub web`, et empêche l'instance HTTP (§ 4.1). |
+| Re-scan et signature | `registry.signature_bases_dir` (nom et cible de lien de chaque entrée non cachée de `bases-dir`), gardée par `Registry.scan` en début de parcours ; `_silent_rescan` ne retient plus un re-scan dont la signature a changé | Une condition de plus dans le mécanisme unique (§ 4.4.c) ; la réplique perd sa copie de signature. Prise avant le parcours : une entrée qui arrive pendant lui diffère la signature au prochain appel. |
+| Appelant retenu | `_scan_lock` : un parcours à la fois, et un appelant retenu par le cooldown l'attend avant de rendre la main | Avec plusieurs appelants, un registre en cours de remplacement ne doit pas être lu par celui que le cooldown dispense de scanner. La signature est posée sous le verrou de décision : le second appelant ne recommence pas le parcours, il l'attend. |
+| Limite assumée | Une base dont le répertoire existe déjà (vide, clone en cours) et se remplit sans changer les entrées de `bases-dir` reste sous le cooldown | C'est la signature que fixe la spec (noms, cibles de liens), « une lecture du répertoire ». Le watcher (§ 4.4.a) et `kb_hub_rescan` couvrent ce cas. |
 
 ---
 
@@ -1340,6 +1389,26 @@ pour vérifier la couverture sans relire la suite.
 | Base privée : modification permise ; document vidé refusé ; gouvernance hors d'atteinte | `test_modification_permise_dans_une_base_privee`, `test_document_vide_refuse`, `test_fichiers_de_gouvernance_hors_d_atteinte` |
 | `--dry-run` applique les règles ; rejet permis ; trailer `agent:<id>` | `test_dry_run_applique_les_regles`, `test_rejet_permis`, `test_ajout_source_dans_une_base_partagee` |
 | `okf-ranger` : aucun modèle sans attente ni sous le seuil, deux clés exigées, permissions fixes, `--sec` ; `OKF_REVIEW_AGENT` interdit le mode humain (`tests/test_ranger.py`) | `test_rien_en_attente_aucun_modele_lance`, `test_sous_le_seuil_aucun_modele_lance`, `test_seuil_atteint_par_le_nombre`, `test_seuil_atteint_par_l_anciennete`, `test_sans_seuil_lance_des_une_proposition`, `test_seuil_invalide_refuse`, `test_base_sans_deux_cles_refusee`, `test_session_lancee_sous_permissions_fixes`, `test_sec_ne_lance_rien`, `test_agent_impose_interdit_le_mode_humain` |
+
+### rév. 4.9 — instance HTTP, mode local
+
+| Exigence | Test |
+|---|---|
+| § 4.4.f — mêmes outils (`kb_propose`, `kb_hub_rescan` compris), mêmes sorties, mêmes erreurs, mêmes instructions, par le client officiel | `test_les_memes_outils_les_memes_sorties` (`tests/test_transport_http.py`) |
+| § 4.4.f — `kb_propose` commite comme en stdio | `test_kb_propose_commite_comme_en_stdio` |
+| § 4.4.f, b) — deux clients, deux requêtes concurrentes d'une instance : chacune son commit | `test_deux_clients_deposent_en_meme_temps` |
+| § 4.4.f — sans session : pas d'identifiant, requêtes indépendantes, aucun flux serveur | `test_aucune_session` |
+| § 4.4.f — aucune notification `tools/list_changed` | `test_aucune_notification` |
+| § 4.7 — pair hors `trusted-proxies` refusé avant MCP ; un pair nommé admis | `test_pair_hors_trusted_proxies_refuse_avant_mcp`, `test_un_pair_nomme_est_admis_en_mode_local` |
+| § 4.7 — `Origin` validé à chaque requête (rebinding DNS) | `test_origine_etrangere_refusee`, `test_origines_servies` |
+| § 4.7 — aucune autre route que `/mcp` | `test_aucune_autre_route_que_mcp` |
+| § 4.1 — clé `http` : défauts, validation, section mal écrite sans effet sur stdio | `test_defauts_du_mode_local`, `test_configuration_invalide`, `test_une_section_http_mal_ecrite_n_empeche_pas_stdio` |
+| § 4.1 — clés du mode équipe refusées (écart 5.5) | `test_les_cles_du_mode_equipe_sont_refusees_pas_ignorees` |
+| § 4.4.f — `--transport http` : configuration invalide = code 2 ; stdio par défaut ; sans objet pour une sous-commande | `test_transport_http_refuse_une_configuration_invalide`, `test_le_transport_par_defaut_reste_stdio`, `test_transport_ne_vaut_que_pour_le_serveur` |
+| § 4.4.c — le cooldown ne retient pas une base arrivée ; compteur par déclencheur inchangé | `test_un_kb_list_dans_le_cooldown_voit_une_base_arrivee`, `test_le_rescan_d_unknown_base_consomme_par_un_autre_appelant`, `test_le_changement_est_notifie_malgre_le_cooldown`, `test_un_repertoire_inchange_laisse_le_cooldown_jouer` (`tests/test_rescan_implicite.py`) |
+| § 4.4.c, § 4.6.d — la cible d'un lien repointé est un répertoire qui a changé | `test_une_cible_de_lien_changee_leve_le_cooldown` |
+| § 4.4.c — un appelant retenu attend le parcours en cours | `test_un_appelant_retenu_attend_le_parcours_en_cours` |
+| § 4.4.f — un autre appelant voit, dans le cooldown, la base que le premier a réclamée trop tôt | `test_une_base_arrivee_est_vue_par_un_autre_appelant_dans_le_cooldown`, `test_kb_hub_rescan_est_offert_en_mode_local` |
 
 Exécution :
 

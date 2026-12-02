@@ -5,6 +5,30 @@ Le projet suit la version de la spécification qu'il implémente : `bundle-spec 
 
 ## [Non publié]
 
+### Ajouté — une instance servie en HTTP, mode local (rév. 4.9, § 4.4.f, § 4.7)
+
+- **`okf-hub --transport http`** : la même instance que celle de stdio — mêmes
+  outils (`kb_propose` et `kb_hub_rescan` compris), mêmes sorties, même
+  périmètre —, servie en MCP streamable HTTP sur `/mcp`, sans session et sans
+  notification. Un processus permanent, quel que soit le nombre de clients :
+  fin des instances stdio qui s'accumulent derrière une passerelle qui ne
+  ferme pas ses sessions. stdio reste le défaut.
+- **Clé `http`** de `hub-config.local.yaml` : `host` (127.0.0.1), `port` (8079),
+  `trusted-proxies` (bouclage). Mode local : aucune authentification, seuls les
+  pairs de `trusted-proxies` sont admis — une passerelle dans un autre conteneur
+  s'y nomme —, `Origin` validé à chaque requête (rebinding DNS), aucune autre
+  route que `/mcp`, `POST` seul. Les clés du mode équipe sont refusées : c'est
+  l'étape suivante.
+
+### Modifié — le cooldown du re-scan ne retient pas une base arrivée (rév. 4.9, § 4.4.c)
+
+- `HubServer._silent_rescan` re-scanne malgré le cooldown quand les entrées de
+  `bases-dir` ont changé depuis le dernier parcours (noms, cibles des liens :
+  `registry.signature_bases_dir`, déjà celle de la réplique, qui n'en tient plus
+  de copie). Le cooldown d'une instance HTTP vaut pour tous ses appelants : le
+  re-scan d'`UNKNOWN_BASE` consommé par l'un rendait l'erreur à l'autre. Un
+  appelant dont le re-scan reste retenu attend le parcours en cours.
+
 ### Ajouté — un seuil pour okf-ranger
 
 - **`ranger-min-pending`** (5) et **`ranger-max-wait-hours`** (24), clés de
