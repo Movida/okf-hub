@@ -10,7 +10,7 @@
 > sont recensés dans [`ARCHITECTURE.md`](ARCHITECTURE.md), section « Écarts
 > assumés » — nulle part ailleurs.
 >
-> **Révision courante : 4.8.** L'amendement rév. 4.1 (premier retour d'usage
+> **Révision courante : 4.9.** L'amendement rév. 4.1 (premier retour d'usage
 > réel d'une session consommatrice, post-J5) a été intégré dans le corps du
 > texte, section par section, plutôt qu'annexé : les renvois « § x.y » du code
 > restent ainsi la seule adresse d'une exigence. Les passages issus de
@@ -37,7 +37,11 @@
 > § 4.1, § 4.5, § 4.6, § 5.8, § 5 bis.4, § 7, § 8, § 9, § 10.3) sépare les
 > bases privées des bases partagées, sert celles-ci par une réplique en lecture,
 > ouvre la revue en mode agent et rend les données d'une fiche ; mention
-> **(rév. 4.8)**.
+> **(rév. 4.8)**. La **rév. 4.9** (§ 1.2, § 4.1, § 4.2, § 4.3, § 4.4, § 4.5,
+> § 4.6, § 4.7, § 5.5, § 5.6, § 5.7, § 5 bis.4, § 6, § 7, § 8, § 10.3) sert
+> une instance du hub en HTTP, en mode local comme en mode équipe, et ouvre les
+> propositions à des collaborateurs authentifiés, sur le hub comme sur la
+> réplique ; mention **(rév. 4.9)**.
 
 Document d'implémentation, révision 4.1 — révision 4 (version finale pour
 implémentation, intégrant les retours des trois relectures croisées), amendée
@@ -67,7 +71,9 @@ respecter) :
    humain sans session Claude. **Toute machine passe par MCP** — aucune API
    HTTP n'est créée, donc aucun contrat d'échange nouveau. **(rév. 4.8)** La
    réplique (§ 4.6.d) sert MCP sur HTTP, un transport du protocole : c'est
-   toujours MCP, avec les mêmes outils et les mêmes sorties.
+   toujours MCP, avec les mêmes outils et les mêmes sorties. **(rév. 4.9)**
+   Toute instance du serveur peut servir ce même transport à la place de
+   stdio (§ 4.4.f) : un transport de plus, pas une API.
 3. **Frontière de confiance à l'écriture.** Les sessions
    consommatrices/contributrices ne modifient jamais le corpus. Elles déposent
    des propositions. Seul le rôle gestionnaire intègre.
@@ -89,7 +95,8 @@ respecter) :
 ```
 ┌──────────────────────── Hub (devcontainer) ────────────────────────────┐
 │                                                                        │
-│  Serveur MCP (une instance PAR CLIENT connecté — voir § 4.4)           │
+│  Serveur MCP (stdio : une instance PAR CLIENT ; HTTP : une pour tous,  │
+│  rév. 4.9 — voir § 4.4)                                                │
 │  ├── outils noyau (par base) : list / search / read / propose / gov    │
 │  └── outils d'extension déclarés par les bundles          [v1+]        │
 │                                                                        │
@@ -502,6 +509,14 @@ et pour le mode équipe `identity-header`, `groups-header`, `trusted-proxies`,
 `visibility`. Elle n'est lue que par `okf-hub web` : une section mal écrite
 n'empêche pas le serveur MCP de démarrer.
 
+**Instance HTTP (rév. 4.9).** La clé `http`, dans `hub-config.local.yaml`
+pour la même raison, règle une instance servie en HTTP (§ 4.4.f) : `host`,
+`port`, et pour le mode équipe les clés de `web` plus `propose` (§ 4.7). Elle
+n'est lue que par une instance lancée en HTTP : une section mal écrite
+n'empêche ni l'instance stdio ni `okf-hub web` de démarrer, et empêche
+l'instance HTTP de démarrer, avec son motif. La clé `replica` reçoit aussi
+`groups-header` et `propose` (§ 4.6.e).
+
 **Dépôts publics (rév. 4.4).** Sont publics le dépôt du hub et les bases livrées
 avec lui qui ont un dépôt canonique (`bundles/upstreams.yaml`), plus
 `public-bases`. Sont **termes privés** les noms, répertoires et répertoires de
@@ -526,7 +541,8 @@ précisément les problèmes de concurrence testés en J2.
    **Attention :** certains clients ignorent cette notification (Claude Desktop
    historiquement) — l'implémentation ne doit **pas compter dessus** pour la
    correction fonctionnelle ; le mécanisme de re-scan sur `UNKNOWN_BASE`
-   (§ 4.4.c) couvre le besoin. À documenter dans le README.
+   (§ 4.4.c) couvre le besoin. À documenter dans le README. **(rév. 4.9)**
+   Une instance HTTP, sans session, n'émet aucune notification (§ 4.4.f).
 3. Importer une base = `git clone <url> bases/<nom>` + rescan. **Aucune autre
    étape. Invariant du produit.**
 
@@ -536,7 +552,7 @@ Le hub fournit `.devcontainer/devcontainer.json` :
 
 - image de base Linux avec : git, Python ≥ 3.11 (ou Node ≥ 20, voir § 10.1),
   ripgrep ;
-- serveur MCP lancé en stdio ;
+- serveur MCP lancé en stdio, ou **(rév. 4.9)** servi en HTTP (§ 4.4.f) ;
 - montage : **le répertoire du hub uniquement**. Les outils ne doivent jamais
   accéder hors de `bases-dir` (voir § 8).
 
@@ -549,7 +565,11 @@ traversant la frontière conteneur).
 Le transport stdio implique que **chaque client Claude connecté lance sa propre
 instance du serveur**. Plusieurs processus opèrent donc simultanément sur les
 mêmes dépôts git. De plus, une même instance peut traiter des requêtes MCP
-concurremment selon le SDK. Conséquences normatives :
+concurremment selon le SDK. **(rév. 4.9)** Une instance peut aussi servir MCP
+sur HTTP (f)) : un seul processus pour plusieurs clients. Les exigences
+ci-dessous valent pour elle telles quelles — le b.1 excluait déjà entre elles
+deux requêtes d'une même instance —, et le f) dit ce qui change. Conséquences
+normatives :
 
 #### a) Aucun état en mémoire ne fait autorité
 
@@ -644,6 +664,18 @@ horodatage sous le même cooldown de 5 s ; seul le mécanisme reste unique, et
 l'intention de la rév. 4.1 — pas de second parcours pour deux `kb_list`
 rapprochés — est inchangée.
 
+**Ce que le cooldown ne retient pas (rév. 4.9).** Un re-scan que le cooldown
+retiendrait a lieu quand même si les entrées de `bases-dir` ont changé depuis
+le dernier parcours : leurs noms, et la cible de celles qui sont des liens —
+la signature que la réplique compare déjà (§ 4.6.d), une lecture du
+répertoire. Le cooldown borne les parcours inutiles ; il n'a jamais eu pour
+objet de cacher une base arrivée. Le motif est l'instance HTTP (f)) : son
+cooldown est compté pour tous ses appelants, et le re-scan compensatoire
+d'`UNKNOWN_BASE` consommé par un appelant aurait rendu l'erreur à un autre, la
+base pourtant sur le disque — la violation que la rév. 4.2 a corrigée,
+ramenée par le partage. C'est le même mécanisme, sous une condition de plus,
+et il vaut pour toute instance.
+
 Un rescan **partagé au niveau du hub** est explicitement **rejeté** : il
 supposerait un état partagé entre instances ou un démon, contraires au présent
 § 4.4. La limitation résiduelle — description d'outil périmée chez un client qui
@@ -663,6 +695,75 @@ produit par le hub passe l'identité explicitement
 `GIT_AUTHOR_*`/`GIT_COMMITTER_*`). L'attribution réelle vit dans les trailers et
 le frontmatter, pas dans l'identité git.
 
+#### f) Une instance servie en HTTP (rév. 4.9)
+
+`okf-hub --transport http` lance une instance du présent § 4.4 qui sert MCP sur
+HTTP (*streamable HTTP*, transport standard du protocole, sur `/mcp`) au lieu
+de stdio. C'est la même instance : mêmes outils — `kb_propose` et
+`kb_hub_rescan` compris —, mêmes sorties, mêmes erreurs, même périmètre
+(`--scope`, § 4.6.b), mêmes `instructions`. Seul le transport change ; qui
+peut s'y connecter, et comme qui, relève du § 4.7.
+
+**Pourquoi.** En stdio, un client qui ne ferme pas sa session garde son
+processus. Derrière une passerelle MCP qui lance un processus par session
+cliente, ces processus s'accumulent jusqu'au redémarrage de la passerelle, et
+l'expiration des sessions côté passerelle ne règle pas le problème proprement
+— le client reçoit une erreur et ne se reconnecte pas, ou la session reprend
+sans son processus. Une instance HTTP est un service permanent : un processus,
+quel que soit le nombre de clients.
+
+**Sans session.** L'instance ne tient aucune session : chaque requête porte un
+appel et reçoit sa réponse (mode sans état du transport, réponses JSON), comme
+la réplique (§ 4.6.d). Rien n'est gardé par client, donc rien n'est à expirer
+ni à récupérer, et un redémarrage de l'instance ne coûte au client que l'appel
+en cours. Deux conséquences :
+
+- **Aucune notification.** `tools/list_changed` n'est pas émise : hors d'une
+  réponse, il n'existe pas de canal du serveur vers le client. La correction
+  n'en a jamais dépendu (§ 4.2) ; les descriptions d'outils sont recalculées à
+  chaque `tools/list`, et une description périmée chez un client qui ne
+  redemande pas la liste reste la limitation cosmétique du c).
+- **L'état de l'instance sert tous ses appelants.** Ce qu'une instance stdio
+  tenait pour son unique client — registre, moteur de lecture (§ 5 bis.1),
+  horodatages du re-scan — est tenu une fois pour tous. C'était déjà un cache
+  (a)) : il est partagé entre les appelants d'une instance, jamais entre
+  instances.
+
+**Ce que deviennent les exigences du présent § 4.4.**
+
+- *a)* inchangé. Une instance HTTP coexiste avec des instances stdio,
+  `okf-hub web`, `okf-review` et `okf-lock` sur les mêmes bases ; elle ne
+  partage rien avec eux que le disque.
+- *b)* inchangé. Deux `kb_propose` de deux clients sont deux requêtes
+  concurrentes d'une même instance : le cas que l'exigence intra-processus du
+  b.1 (un descripteur neuf par acquisition) couvre déjà, et que le test J2
+  correspondant vérifie. Rien de b.2 ni de b.3 ne change.
+- *c)* un re-scan profite à tous les appelants. Le cooldown protège le
+  processus (§ 8, déni par inflation) : il reste compté par déclencheur, pour
+  toute l'instance, et la garantie de la rév. 4.2 vaut pour chaque appelant par
+  la règle de signature (c), rév. 4.9).
+- *d)* et *e)* inchangés. L'identité d'un appelant authentifié va dans le
+  frontmatter et les trailers (§ 5.5, § 6.1), jamais dans l'identité git.
+
+**Un plantage.** Une exception dans un outil reste une erreur de cet appel
+(`IO_ERROR`, § 5), pas une chute de l'instance. La mort du processus, elle,
+interrompt tous les appels en cours, là où stdio n'en coupait qu'un client ; ce
+qu'elle laisse est ce qu'elle laissait déjà : un verrou libéré par le noyau
+(b.1), au pire une proposition écrite et non commitée, rattrapée par la
+réconciliation (§ 5.5, § 7.1 étape 0). Relancer l'instance appartient à
+l'opérateur (unité de service, politique de redémarrage d'un conteneur) ; sans
+session, ses clients n'ont rien à refaire. Le travail bloquant d'un appel
+(git, ripgrep) tourne hors de la boucle d'événements : un appel long ne retient
+pas ceux des autres clients.
+
+**Pas le démon du c).** Une instance HTTP est un processus permanent, comme
+`okf-hub web` et la réplique. Ce n'est pas le re-scan « partagé au niveau du
+hub » que le c) rejette : elle ne tient aucun état pour d'autres instances, et
+aucune instance ne dépend d'elle.
+
+**Journal.** Chaque ligne garde le préfixe du § 4.1 ; en mode équipe (§ 4.7),
+une ligne qui rend compte d'un appel porte aussi l'identité de l'appelant.
+
 ### 4.5 Synchronisation remote — hors garanties v0
 
 En v0, le clone présent dans `bases/` est **la copie canonique**. Si le bundle a
@@ -672,7 +773,10 @@ hub, et hors garanties de la présente spec (notamment : un pull qui écrase des
 propositions locales non poussées est de la responsabilité de l'opérateur).
 **[v1+]** : politique de synchronisation outillée. **(rév. 4.8)** Une exception,
 dans un seul sens : `okf-hub publish` pousse une base partagée vers sa réplique,
-sous gardes (§ 4.6.c).
+sous gardes (§ 4.6.c). **(rév. 4.9)** Et une dans l'autre sens, toujours à
+l'initiative de la machine de l'opérateur : `okf-hub collect` relève les
+propositions reçues par la réplique, jamais autre chose, chacune repassée par
+la validation du § 5.5 (§ 4.6.e).
 
 ### 4.6 Niveaux de diffusion, réplique et publication (rév. 4.8)
 
@@ -733,7 +837,8 @@ premier envoi :
 Le refus nomme le fichier, la ligne et la règle, sans recopier la valeur
 détectée. C'est la seule synchronisation outillée par le hub, et elle ne va que
 dans un sens : une exception au § 4.5, qui reste hors garanties pour tout le
-reste. Quand publier (après chaque revue, à la main, par une tâche) appartient
+reste. **(rév. 4.9)** La relève des propositions (e)) ne synchronise pas la
+base : elle n'en tire que des fichiers de proposition, revalidés. Quand publier (après chaque revue, à la main, par une tâche) appartient
 à l'opérateur.
 
 #### d) La réplique
@@ -743,14 +848,19 @@ clients MCP distants. C'est un processus distinct des instances du § 4.4,
 comme `okf-hub web` :
 
 - **Transport.** MCP sur HTTP (*streamable HTTP*, transport standard du
-  protocole), et le seul : les instances du § 4.4 restent en stdio, leur modèle
-  de concurrence n'est pas touché. Aucune autre route n'est servie (§ 1.2).
+  protocole), et le seul. Aucune autre route n'est servie (§ 1.2).
+  **(rév. 4.9)** Une instance du § 4.4 peut désormais servir ce transport
+  aussi (§ 4.4.f) ; la réplique n'en reste pas moins un processus distinct :
+  elle sert des copies, pas les bases.
 - **Lecture seule.** Outils offerts : `kb_list`, `kb_search`, `kb_read`,
   `kb_governance`, `kb_find`, `kb_proposal_status`. Ni `kb_propose`, ni
   `kb_hub_rescan` : la réplique n'écrit rien, ne prend aucun verrou, et
   re-scanne d'elle-même (ci-dessous). Les `instructions` portent le texte de
   `propose-hint`, qui dit à une session **où** proposer : la voie appartient à
-  l'opérateur, le hub ne la connaît pas.
+  l'opérateur, le hub ne la connaît pas. **(rév. 4.9)** Sauf pour une base que
+  la clé `propose` ouvre : `kb_propose` y est offert, et dépose dans la boîte
+  de la réplique, jamais dans la copie (e)). La réplique n'écrit alors que
+  cette boîte ; `propose-hint` reste la voie pour les autres bases.
 - **Double barrière de niveau.** La réplique a sa propre liste `shared-bases` et
   refuse de charger une base qui n'y figure pas, même présente dans son
   répertoire : une erreur de poussée ne suffit pas à exposer une base.
@@ -784,15 +894,157 @@ replica:
   host: 0.0.0.0
   port: 8078
   identity-header: X-Forwarded-User
+  groups-header: X-Forwarded-Groups            # rév. 4.9, facultatif
   trusted-proxies: [172.18.0.5]
   visibility:
     base-a: ["*"]
     base-b: [lecteur-x]
+  propose:                                     # rév. 4.9, § 4.6.e
+    base-a: [equipe-x]
   propose-hint: "Pour proposer : <la voie de l'opérateur>"
 ```
 
 La clé `replica` n'est lue que par `okf-hub replica` : une section mal écrite
 n'empêche pas le serveur MCP de démarrer, comme `web`.
+
+#### e) Propositions reçues par la réplique (rév. 4.9)
+
+Des collaborateurs qui lisent une base sur la réplique doivent pouvoir y
+proposer, machine de l'opérateur éteinte comprise, sans que la réplique écrive
+la base : la source reste unique (ci-dessus), la revue reste chez l'opérateur
+(§ 7). La réplique reçoit donc les propositions dans une **boîte de dépôt**,
+que la machine de l'opérateur **relève**.
+
+- **Ouverture.** `kb_propose` n'est offert que pour les bases que la clé
+  `propose` de la réplique ouvre à l'appelant, avec les règles du mode équipe
+  (§ 4.7) ; une base fermée aux propositions répond `INVALID_INPUT` avec ce
+  motif. Sans clé `propose`, la réplique reste en lecture seule, comme en
+  rév. 4.8.
+- **Dépôt.** Mêmes entrées, même validation et mêmes refus qu'au § 5.5 ; le
+  frontmatter porte en plus `authenticated-by`, l'identité de l'appelant
+  (§ 6.1). La réplique y ajoute le **détecteur de secrets** du c), sur ses
+  formats connus — elle n'a pas de `secret-patterns`, ci-dessus « Rien
+  d'autre » : un secret refusé au dépôt n'est écrit nulle part. Elle
+  n'applique pas la garde des termes privés, qu'elle ne connaît pas : la
+  relève la passe.
+- **La boîte.** Une branche `okf-hub/propositions` du dépôt qui reçoit la base
+  (c)), sans ancêtre commun avec la branche publiée, qui ne porte que des
+  fichiers de proposition (format § 6.1, un par proposition). La réplique y
+  commite sous le verrou du § 4.4.b et un index temporaire initialisé depuis
+  le bout de cette branche, avec l'identité du § 4.4.e ; elle n'écrit jamais
+  la branche publiée, ni ses copies. La boîte n'est jamais fusionnée dans la
+  base : elle ne fait que transporter.
+- **Identifiant.** Tiré comme au § 5.5, sans collision avec la copie ni avec
+  la boîte. Une collision avec une proposition faite chez l'opérateur depuis
+  la dernière publication est refusée à la relève et signalée, jamais
+  renumérotée en silence : l'identifiant rendu au contributeur est celui qu'il
+  consultera.
+- **Consultation.** `kb_proposal_status`, `kb_list` et `kb_search` avec
+  `include_pending` lisent la copie, puis la boîte : une proposition encore
+  dans la boîte est `pending`, marquée « reçue, pas encore relevée ». Relevée
+  puis publiée, elle se lit dans la copie, avec son verdict une fois revue.
+- **Relève.** `okf-hub collect <base>`, sur la machine de l'opérateur, tire la
+  boîte depuis `publish-remote` : une seule adresse par base, dans les deux
+  sens, et toujours à l'initiative de la machine de l'opérateur — la réplique
+  ne s'y connecte jamais. Pour chaque proposition qui n'est ni dans `pending/`,
+  ni dans `accepted/`, ni dans `rejected/` : la validation du § 5.5 à nouveau
+  (les fichiers de la boîte sont des données non fiables), la garde de
+  confidentialité et le détecteur de secrets du c), avec les termes et les
+  motifs de l'opérateur — ce qui les franchirait bloquerait la publication
+  suivante ; puis l'écriture dans `proposals/pending/` et **un commit par
+  proposition**, sous verrou et index temporaire (§ 4.4.b), message du § 5.5
+  suffixé `(received)`, trailers `Submitted-By:` et `Authenticated-By:`. Un
+  fichier refusé n'entre pas : il est signalé à l'opérateur avec sa règle,
+  comme un fichier malformé à la réconciliation (§ 7.1 étape 0), et reste
+  dans la boîte. La relève n'écrit que dans `proposals/pending/`, comme
+  `kb_propose` ; c'est une commande de l'opérateur, pas un outil MCP.
+- **Nettoyage.** À chaque réception (`okf-hub replica receive`, d)), la
+  réplique retire de la boîte, par un commit sur sa branche, les propositions
+  que la nouvelle copie contient : la boîte ne garde que ce qui n'a pas encore
+  fait l'aller-retour. Son histoire garde tout.
+- **Quand.** Relever, revoir, publier : trois gestes de l'opérateur, à la main
+  ou par une tâche, comme la publication (c)). Le hub ne relève rien de
+  lui-même.
+
+Les invariants d'audit du § 6.2 valent sur la base : le commit de relève tient
+lieu de commit de soumission, comme le commit de récupération de la
+réconciliation. Le commit de la boîte vit sur une autre branche, qui n'entre
+jamais dans la base. L'opérateur fait confiance à sa réplique pour l'identité
+qu'elle écrit, comme il lui fait confiance pour la visibilité qu'elle
+applique.
+
+### 4.7 Instance HTTP : mode local et mode équipe (rév. 4.9)
+
+Une instance servie en HTTP (§ 4.4.f) a les deux modes de l'interface web
+(§ 5 bis.4), réglés par la clé `http` de `hub-config.local.yaml` (§ 4.1), avec
+les mêmes clés et la même règle de confiance que `web` et `replica`. Passer de
+l'un à l'autre est une affaire de configuration : rien du serveur, des outils
+ni des bases ne change.
+
+```yaml
+http:
+  host: 127.0.0.1                      # défaut
+  port: 8079                           # défaut
+  trusted-proxies: [172.18.0.5]        # défaut : le bouclage
+  # mode équipe seulement :
+  identity-header: X-Forwarded-User
+  groups-header: X-Forwarded-Groups
+  visibility:
+    base-a: ["*"]
+    base-b: [equipe-x]
+  propose:
+    base-a: ["*"]
+```
+
+**Mode local** (sans `identity-header`) : le poste de l'opérateur. Aucune
+authentification ; l'appelant est l'opérateur, qui voit toutes les bases du
+périmètre et tous les outils, `kb_hub_rescan` compris : c'est l'instance stdio,
+servie autrement, et `submitted_by` y reste déclaratif (§ 8). Seules sont
+acceptées les connexions venues d'une adresse de `trusted-proxies` — par
+défaut le bouclage ; un pair nommé est d'ordinaire la passerelle MCP de
+l'opérateur, quand elle tourne dans un autre conteneur. Toute autre connexion
+est refusée avant MCP.
+
+**Mode équipe** (avec `identity-header`) : un serveur qui sert des
+collaborateurs, avec les règles du § 5 bis.4 et de la réplique (§ 4.6.d) :
+
+- l'authentification est déléguée à un proxy inverse ; l'en-tête d'identité,
+  et celui des groupes, ne sont crus que d'un pair de `trusted-proxies`
+  (adresse du pair TCP, jamais `X-Forwarded-For`) ; toute autre connexion est
+  refusée avant MCP, de même qu'une requête sans identité ;
+- chaque outil applique la visibilité de l'appelant : une base fermée se
+  répond comme une base absente (`UNKNOWN_BASE`, absente de `kb_list`, des
+  descriptions, de `"*"` et des références entre bases) ;
+- **proposer est un droit distinct de lire.** `kb_propose` n'accepte une base
+  que si sa ligne de `propose` nomme `*`, l'identité ou un groupe de
+  l'appelant ; une base absente de `propose` ne reçoit de proposition de
+  personne. Fermée en lecture, une base est absente, pour `kb_propose` aussi ;
+  ouverte en lecture et fermée aux propositions, elle répond `INVALID_INPUT`
+  avec ce motif. La description de `kb_propose` ne nomme que les bases où
+  l'appelant peut proposer ;
+- l'identité de l'appelant est écrite dans la proposition (`authenticated-by`,
+  § 5.5, § 6.1) ;
+- `kb_hub_rescan` n'est pas offert : son rapport nomme des répertoires et des
+  bases qui ne sont pas forcément ouverts à l'appelant, le motif qui retire ce
+  rapport de la page d'état (§ 5 bis.4). La découverte se fait par le re-scan
+  silencieux (§ 4.4.c) ;
+- une base publique (§ 4.1) ne reçoit aucune proposition : l'identité d'un
+  collaborateur entrerait dans un historique publié.
+
+**Gardes du transport, dans les deux modes.** L'instance valide l'en-tête
+`Origin` de chaque requête et refuse une origine qu'elle ne sert pas : sans
+cela, une page ouverte dans le navigateur du poste pourrait appeler une
+instance locale, qui n'authentifie personne (rebinding DNS — une exigence du
+transport MCP lui-même). Elle ne sert que `/mcp` : aucune autre route (§ 1.2).
+
+**Ce que le mode équipe ne change pas.** La revue reste chez l'opérateur, par
+le gestionnaire (§ 7), sur la machine qui porte les dépôts des bases : servir
+des collaborateurs n'ouvre aucune écriture du corpus (§ 1.3). Une instance en
+mode équipe sur un serveur qui porte les dépôts canoniques n'est pas une
+réplique : c'est le hub, ailleurs, et ses bases y sont écrites par
+`kb_propose` et par le gestionnaire comme sur un poste. Servir à des
+collaborateurs des bases dont la source reste sur le poste de l'opérateur,
+c'est la réplique (§ 4.6.d, e)).
 
 ---
 
