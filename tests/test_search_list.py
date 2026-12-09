@@ -736,3 +736,27 @@ def test_message_de_troncature_n_oriente_pas_vers_max_results(hub, make_bundle, 
     out = search_tool.run(registry, {"base": "ma-base", "query": "cible", "max_results": 2})
     assert "réduisez max_results" not in out
     assert "reformulez la requête" in out
+
+
+def test_descriptions_sous_la_limite_d_un_client(hub, make_bundle, registry):
+    """Huit bases à l'objet plafonné (500 car.) : la forme complète dépasse ce
+    que Claude Code garde d'une description d'outil (4 096 car., relevé le
+    09/12/2026) ; la forme courte garde chaque nom et chaque titre, et les
+    marques de dépôt public."""
+    from okf_hub.tools import common, propose_tool, search_tool
+
+    for i in range(8):
+        make_bundle(f"base-{i}", name=f"base-{i}", title=f"Titre {i}", description="x" * 500)
+    registry.scan()
+    for module in (list_tool, search_tool, propose_tool):
+        desc = module.description(registry)
+        assert len(desc) <= common.LIMITE_DESCRIPTION, module.__name__
+        assert all(f"base-{i} — Titre {i}" in desc for i in range(8)), module.__name__
+        assert "kb_list" in desc
+        assert "x" * 500 not in desc
+
+
+def test_description_complete_quand_elle_tient(hub, make_bundle, registry):
+    build(make_bundle, registry, {"a.md": "# A\n"})
+    desc = list_tool.description(registry)
+    assert "Corpus jetable" in desc and "Bases connues :" in desc

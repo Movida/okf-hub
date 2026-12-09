@@ -10,7 +10,7 @@ from ..lecture.confiance import instant
 from ..mdutil import parse_document
 from ..registry import Registry
 from ..textutil import BudgetedWriter, truncate_chars
-from .common import optional_bool, read_text
+from .common import enumerer_bases, optional_bool, read_text
 
 SCHEMA = {
     "type": "object",
@@ -43,10 +43,7 @@ def description(registry: Registry) -> str:
     )
     if not bases:
         return head + " Aucune base n'est actuellement enregistrée."
-    lines = [head, "", "Bases connues :"]
-    for base in bases:
-        lines.append(f"- {base.name} — {base.manifest.title} : {base.manifest.description}")
-    return "\n".join(lines)
+    return enumerer_bases(head, "Bases connues", bases)
 
 
 @dataclass

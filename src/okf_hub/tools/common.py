@@ -210,3 +210,32 @@ def allocate_quota(available: list[int], total: int) -> list[int]:
                 still_active.append(pos)
         active = still_active
     return alloc
+
+
+#: Longueur au-delà de laquelle un client coupe la description d'un outil :
+#: Claude Code tronque à 4 096 caractères (« Tool … description truncated from
+#: 4906 to 4096 chars », relevé le 09/12/2026 avec huit bases). La coupe tombe
+#: sur les dernières bases énumérées, y compris leur marque de dépôt public. On
+#: garde une marge pour l'en-tête que le client ajoute.
+LIMITE_DESCRIPTION = 4000
+
+
+def enumerer_bases(head: str, intitule: str, bases, marque=lambda base: "") -> str:
+    """Description d'outil qui énumère les bases connues (§ 5.1), sous `LIMITE_DESCRIPTION`.
+
+    Forme complète (nom, titre, objet) tant qu'elle tient ; sinon forme courte
+    (nom et titre, ce que demande le § 5.1), l'objet de chaque base restant
+    dans la sortie de `kb_list`. La marque d'une base (dépôt public) est gardée
+    dans les deux formes : c'est elle que la coupe faisait disparaître.
+    """
+    complet = [
+        f"- {b.name} — {b.manifest.title} : {b.manifest.description}{marque(b)}"
+        for b in bases
+    ]
+    texte = "\n".join([head, "", f"{intitule} :", *complet])
+    if len(texte) <= LIMITE_DESCRIPTION:
+        return texte
+    court = [f"- {b.name} — {b.manifest.title}{marque(b)}" for b in bases]
+    return "\n".join(
+        [head, "", f"{intitule} (l'objet de chacune est dans la sortie de kb_list) :", *court]
+    )
