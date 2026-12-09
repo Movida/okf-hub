@@ -5,6 +5,17 @@ Le projet suit la version de la spécification qu'il implémente : `bundle-spec 
 
 ## [Non publié]
 
+### Modifié — descriptions d'outils sous la limite d'un client (§ 5.1)
+
+- `kb_list`, `kb_search` et `kb_propose` énumèrent les bases dans leur
+  description par `tools.common.enumerer_bases` : forme complète (nom, titre,
+  objet) tant qu'elle tient sous 4 000 caractères, sinon forme courte (nom et
+  titre, ce que demande le § 5.1), l'objet restant dans la sortie de
+  `kb_list`. Avec huit bases à l'objet plafonné, Claude Code coupait ces
+  descriptions à 4 096 caractères : les dernières bases perdaient leur objet,
+  et dans `kb_propose` leur marque de dépôt public. La marque est gardée dans
+  les deux formes.
+
 ### Ajouté — une instance servie en HTTP, mode local (rév. 4.9, § 4.4.f, § 4.7)
 
 - **`okf-hub --transport http`** : la même instance que celle de stdio — mêmes

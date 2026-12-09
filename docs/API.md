@@ -75,6 +75,12 @@ Les descriptions de `kb_list`, `kb_search`, `kb_read`, `kb_find`, `kb_governance
 sont recalculées à chaque `tools/list`. C'est ce qui permet à une session de
 router sa requête vers la bonne base **sans appel préalable**.
 
+Celles de `kb_list`, `kb_search` et `kb_propose` donnent l'objet de chaque base
+tant que la description tient sous 4 000 caractères ; au-delà, nom et titre
+seulement, l'objet restant dans la sortie de `kb_list`. Un client coupe une
+description plus longue (Claude Code à 4 096 caractères), et la coupe tombait
+sur les dernières bases, marque de dépôt public comprise.
+
 ### Annotations
 
 Chaque outil porte des annotations MCP, d'après lesquelles un client classe les

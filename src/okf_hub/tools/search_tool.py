@@ -19,7 +19,7 @@ from ..mdutil import PREAMBLE_LABEL, heading_at_line, parse_document, parse_head
 from ..registry import Base, Registry
 from ..search import DocHits, SearchOutcome, run_search, run_search_pending
 from ..textutil import BudgetedWriter, truncate_chars
-from .common import ALL_BASES, frontmatter_digest, optional_bool, optional_int, read_text, require_str
+from .common import ALL_BASES, enumerer_bases, frontmatter_digest, optional_bool, optional_int, read_text, require_str
 from .common import allocate_quota as _allocate_quota
 from .common import resolve_base_names as _resolve_base_names
 
@@ -115,10 +115,7 @@ def description(registry: Registry) -> str:
     )
     if not bases:
         return head + " Aucune base n'est actuellement enregistrée."
-    lines = [head, "", "Bases interrogeables :"]
-    for base in bases:
-        lines.append(f"- {base.name} — {base.manifest.title} : {base.manifest.description}")
-    return "\n".join(lines)
+    return enumerer_bases(head, "Bases interrogeables", bases)
 
 
 def _excerpts(

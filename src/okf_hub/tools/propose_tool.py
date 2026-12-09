@@ -14,7 +14,7 @@ from .. import confidentialite, gitops, hublog
 from ..errors import INVALID_INPUT, IO_ERROR, ToolError
 from ..locking import base_lock, ensure_git_exclude
 from ..registry import ACCEPTED_SUBDIR, PENDING_SUBDIR, REJECTED_SUBDIR, Base, Registry
-from .common import received_keys, require_str
+from .common import enumerer_bases, received_keys, require_str
 
 TYPES = ("observation", "correction", "addition", "question")
 CONFIDENCES = ("high", "medium", "low")
@@ -107,16 +107,13 @@ def description(registry: Registry) -> str:
     if not bases:
         return head + " Aucune base n'est actuellement enregistrée."
     publiques = confidentialite.bases_publiques(registry.config)
-    lines = [head, "", "Bases contributables :"]
-    for base in bases:
-        marque = (
+    def marque(base) -> str:
+        return (
             " [DÉPÔT PUBLIC : aucun nom de base, d'objet, de serveur ou d'organisation "
             "privés — proposition refusée sinon]" if base.name in publiques else ""
         )
-        lines.append(
-            f"- {base.name} — {base.manifest.title} : {base.manifest.description}{marque}"
-        )
-    return "\n".join(lines)
+
+    return enumerer_bases(head, "Bases contributables", bases, marque)
 
 
 # --- validation --------------------------------------------------------------
