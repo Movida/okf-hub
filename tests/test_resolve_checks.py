@@ -94,4 +94,5 @@ def test_reprise_les_controles_tournent_meme_si_tout_est_deja_resolu(make_bundle
     assert _resolve(hub, "ma-base", "--plan", plan, "--checks") == 0
     out = capsys.readouterr().out
     assert "Déjà résolu, sauté" in out and "vues régénérées commitées" in out
-    assert git(base.root, "log", "-1", "--format=%s") .strip() == "regen: vues régénérées après 0 résolution(s)"
+    # Rév. 4.10 : le plan sauté compte — les vues suivent sa résolution, faite par l'appel précédent.
+    assert git(base.root, "log", "-1", "--format=%s") .strip() == "regen: vues régénérées après 1 résolution(s)"

@@ -485,7 +485,12 @@ def apply_plan(base: Base, plan: Plan) -> str:
         trailers.append(("Reviewed-By", plan.reviewed_by))
 
         message = gitops.build_message(build_subject(plan), trailers)
-        sha = gitops.commit_paths(base.root, touches, message)
+        # Rév. 4.10, § 4.4.e : l'auteur est le relecteur — l'humain qui a
+        # confirmé, ou `agent:<id>` ; le hub reste le committer.
+        sha = gitops.commit_paths(
+            base.root, touches, message,
+            author=(plan.reviewed_by, gitops.REVIEW_EMAIL),
+        )
 
     return sha
 
@@ -718,7 +723,7 @@ def _modifications(base: Base) -> list[str]:
     return chemins
 
 
-def _regenerer(base: Base, executes: int) -> int:
+def _regenerer(base: Base, resolus: int) -> int:
     """Lance les contrôles approuvés dans la vraie base, puis commite ce qu'ils
     ont régénéré, sous le verrou, en un commit distinct des résolutions.
 
@@ -739,7 +744,7 @@ def _regenerer(base: Base, executes: int) -> int:
         print("Contrôles réussis ; aucune vue à recommiter.")
         return 0
     message = gitops.build_message(
-        f"regen: vues régénérées après {executes} résolution(s)",
+        f"regen: vues régénérées après {resolus} résolution(s)",
         [("Checks", shlex.join(argv)) for argv in base.manifest.checks],
     )
     with base_lock(base.root):
@@ -784,7 +789,9 @@ def cmd_resolve(base: Base, registry: Registry, fichiers: list[Path], plans: lis
         executes += 1
         suffixe = f" ({fichier.name})" if len(plans) > 1 else ""
         print(f"Résolution commitée : {sha}{suffixe}", flush=True)
-    return _regenerer(base, executes) if checks else 0
+    # Les plans sautés comme déjà résolus comptent : les vues suivent leurs
+    # résolutions, exécutées par un appel précédent sans --checks (rév. 4.10).
+    return _regenerer(base, len(plans)) if checks else 0
 
 
 # --- CLI ----------------------------------------------------------------------

@@ -30,9 +30,13 @@ GIT_TIMEOUT_S = 60
 
 #: Identité explicite du hub (§ 4.4.e) : ne jamais dépendre de la config git
 #: globale du devcontainer. L'attribution réelle vit dans les trailers et le
-#: frontmatter, pas dans l'identité git.
+#: frontmatter ; le hub reste le committer de tout ce qu'il écrit.
 HUB_USER_NAME = "okf-hub"
 HUB_USER_EMAIL = "hub@local"
+#: Adresse de l'auteur d'un commit de résolution (rév. 4.10, § 4.4.e) : le
+#: relecteur n'a pas d'adresse connue du hub, et une adresse inventée en
+#: suggérerait une. Celle-ci ne désigne que le rôle.
+REVIEW_EMAIL = "review@local"
 
 _BASE_ARGS = [
     "-c", f"user.name={HUB_USER_NAME}",
@@ -129,16 +133,29 @@ def build_message(subject: str, trailers: list[tuple[str, str]]) -> str:
     return f"{subject}\n\n{body}\n" if body else f"{subject}\n"
 
 
+def auteur_git(valeur: str) -> str:
+    """Une valeur sûre pour une identité git : une ligne, sans `<` ni `>`, que
+    git refuserait ou couperait. Le trailer `Reviewed-By` garde la valeur exacte."""
+    propre = " ".join(str(valeur).replace("<", " ").replace(">", " ").split())
+    if not propre:
+        raise ToolError("INVALID_INPUT", "identité de l'auteur vide")
+    return propre
+
+
 def commit_paths(
     repo: Path,
     paths: list[Path],
     message: str,
     *,
     timeout: float = GIT_TIMEOUT_S,
+    author: tuple[str, str] | None = None,
 ) -> str:
     """Commite exactement `paths` via un index temporaire. Retourne le SHA.
 
     À appeler impérativement sous le verrou de la base (§ 4.4.b.1).
+    `author` (nom, adresse) : l'auteur du commit, quand il n'est pas le hub
+    (rév. 4.10, § 4.4.e : le relecteur d'une résolution) ; le committer reste
+    toujours `okf-hub`.
     """
     if not paths:
         raise GitError("aucun chemin à commiter")
@@ -177,8 +194,12 @@ def commit_paths(
         # ajouts que les suppressions, ce dont a besoin une résolution qui
         # déplace une proposition de pending/ vers accepted/.
         _run_with_lock_retry(repo, ["add", "--all", "--"] + rel_paths, env, deadline)
+        env_commit = dict(env)
+        if author is not None:
+            nom, adresse = (auteur_git(v) for v in author)
+            env_commit.update(GIT_AUTHOR_NAME=nom, GIT_AUTHOR_EMAIL=adresse)
         _run_with_lock_retry(
-            repo, ["commit", "--no-verify", "-m", message], env, deadline
+            repo, ["commit", "--no-verify", "-m", message], env_commit, deadline
         )
         sha = _run(repo, ["rev-parse", "HEAD"], env).strip()
         hublog.info(f"commit {sha[:10]} dans {repo.name} : {message.splitlines()[0]}")
