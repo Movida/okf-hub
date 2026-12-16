@@ -174,7 +174,12 @@ Ce que chaque ligne achète :
 - **Identité explicite `-c user.name=okf-hub -c user.email=hub@local`** — la
   config git globale du devcontainer ne doit jamais décider de l'attribution
   (§ 4.4.e). Les variables `GIT_AUTHOR_*` héritées de l'environnement sont
-  d'ailleurs purgées avant l'appel.
+  d'ailleurs purgées avant l'appel. **(rév. 4.10)** Un commit de résolution
+  pose ensuite `GIT_AUTHOR_NAME`/`GIT_AUTHOR_EMAIL` au relecteur
+  (`commit_paths(…, author=…)`, valeur de `Reviewed-By` assainie par
+  `gitops.auteur_git`, adresse `review@local`) ; le committer reste `okf-hub`.
+  Tests : `test_integration_simple`, `test_ajout_source_dans_une_base_partagee`,
+  `test_auteur_git_assaini`.
 - **`commit.gpgsign=false`** — une config globale exigeant une signature ferait
   échouer tout commit du hub dans un conteneur sans clé.
 

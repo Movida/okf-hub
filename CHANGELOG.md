@@ -5,6 +5,18 @@ Le projet suit la version de la spécification qu'il implémente : `bundle-spec 
 
 ## [Non publié]
 
+### Modifié — le relecteur, auteur des résolutions (rév. 4.10, § 4.4.e, § 7.2)
+
+- Un commit de résolution a pour **auteur** le relecteur, la valeur de
+  `Reviewed-By` (`human:…`, un nom, ou `agent:<id>`), adresse `review@local` ;
+  le **committer** reste `okf-hub <hub@local>`. `git log --author=agent:` liste
+  ce qu'aucun humain n'a confirmé. Les autres commits (dépôt, réconciliation,
+  vues) gardent `okf-hub` pour auteur.
+- Le sujet du commit de vues (`resolve --checks`) compte tous les plans de
+  l'appel, déjà résolus compris : « après 0 résolution(s) » ne s'affiche plus
+  pour des vues bien réelles, quand une revue a résolu sans `--checks` puis
+  relancé avec.
+
 ### Modifié — descriptions d'outils sous la limite d'un client (§ 5.1)
 
 - `kb_list`, `kb_search` et `kb_propose` énumèrent les bases dans leur

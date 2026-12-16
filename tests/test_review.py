@@ -143,6 +143,10 @@ def test_integration_simple(base, registry):
     assert f"Proposal: {pid}" in message
     assert "Submitted-By: session-support" in message
     assert "Reviewed-By: human:morva" in message
+    # Rév. 4.10, § 4.4.e : l'auteur est le relecteur, le committer reste le hub.
+    assert git(base.root, "log", "-1", "--format=%an <%ae>|%cn <%ce>").strip() == (
+        "human:morva <review@local>|okf-hub <hub@local>"
+    )
 
     touches = git(base.root, "diff", "HEAD~1", "HEAD", "--name-only").split()
     assert "knowledge/sso.md" in touches
@@ -551,3 +555,15 @@ def test_context_signale_une_gouvernance_en_brouillon(base, registry):
 def test_context_muet_sur_une_gouvernance_stable(base, registry):
     out = review.cmd_context(registry.get("ma-base"))
     assert "BROUILLON" not in out
+
+
+def test_auteur_git_assaini(base, registry):
+    """Rév. 4.10 : `<` et `>` couperaient l'identité git ; le trailer garde la valeur exacte."""
+    pid = depose(registry)
+    plan = review.parse_plan({
+        "summary": "rejet", "reviewed_by": "Dana <dana@exemple.org>",
+        "resolutions": [{"id": pid, "resolution": "rejected", "reason": "hors périmètre"}],
+    })
+    review.apply_plan(base, plan)
+    assert git(base.root, "log", "-1", "--format=%an <%ae>").strip() == "Dana dana@exemple.org <review@local>"
+    assert "Reviewed-By: Dana <dana@exemple.org>" in git(base.root, "log", "-1", "--format=%B")

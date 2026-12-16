@@ -90,6 +90,10 @@ def test_ajout_source_dans_une_base_partagee(poste, tmp_path, capsys):
     message = git(registry.get("base-p").root, "log", "-1", "--format=%B")
     assert "Reviewed-By: agent:rangeur" in message
     assert "ignoré en mode agent" not in message
+    # Rév. 4.10, § 4.4.e : l'agent est l'auteur, jamais la valeur du plan ; le hub reste le committer.
+    assert git(registry.get("base-p").root, "log", "-1", "--format=%an <%ae>|%cn <%ce>").strip() == (
+        "agent:rangeur <review@local>|okf-hub <hub@local>"
+    )
 
 
 def test_fraicheur_modifiable_dans_une_base_partagee(poste, tmp_path):

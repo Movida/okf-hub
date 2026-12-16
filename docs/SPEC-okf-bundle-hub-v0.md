@@ -10,7 +10,7 @@
 > sont recensés dans [`ARCHITECTURE.md`](ARCHITECTURE.md), section « Écarts
 > assumés » — nulle part ailleurs.
 >
-> **Révision courante : 4.9.** L'amendement rév. 4.1 (premier retour d'usage
+> **Révision courante : 4.10.** L'amendement rév. 4.1 (premier retour d'usage
 > réel d'une session consommatrice, post-J5) a été intégré dans le corps du
 > texte, section par section, plutôt qu'annexé : les renvois « § x.y » du code
 > restent ainsi la seule adresse d'une exigence. Les passages issus de
@@ -41,7 +41,10 @@
 > § 4.6, § 4.7, § 5.5, § 5.6, § 5.7, § 5 bis.4, § 6, § 7, § 8, § 10.3) sert
 > une instance du hub en HTTP, en mode local comme en mode équipe, et ouvre les
 > propositions à des collaborateurs authentifiés, sur le hub comme sur la
-> réplique ; mention **(rév. 4.9)**.
+> réplique ; mention **(rév. 4.9)**. La **rév. 4.10** (§ 4.4.e, § 7.1, § 7.2)
+> fait du relecteur l'auteur git des commits de résolution, le hub en restant le
+> committer, et compte dans le sujet d'un commit de vues les plans déjà résolus ;
+> mention **(rév. 4.10)**.
 
 Document d'implémentation, révision 4.1 — révision 4 (version finale pour
 implémentation, intégrant les retours des trois relectures croisées), amendée
@@ -694,6 +697,17 @@ produit par le hub passe l'identité explicitement
 (`git -c user.name="okf-hub" -c user.email="hub@local" commit ...` ou variables
 `GIT_AUTHOR_*`/`GIT_COMMITTER_*`). L'attribution réelle vit dans les trailers et
 le frontmatter, pas dans l'identité git.
+
+**(rév. 4.10)** Une exception, les commits de résolution (§ 6.2) : leur
+**auteur** est le relecteur, la valeur de `Reviewed-By` (§ 7.2) — l'humain qui
+a confirmé, ou `agent:<identifiant>` —, avec l'adresse `review@local`, qui ne
+désigne que le rôle ; leur **committer** reste `okf-hub <hub@local>`. Un
+`git log --author` montre ainsi qui a décidé, et un `--committer` que tout est
+passé par le hub. La valeur est ramenée à une ligne, sans `<` ni `>` que git
+refuserait ; le trailer garde la valeur exacte et reste la source d'audit. Les
+autres commits du hub (dépôt d'une proposition, réconciliation, vues
+régénérées) gardent `okf-hub` pour auteur : l'identité d'un appelant
+authentifié n'entre jamais dans l'identité git (§ 4.4, rév. 4.9).
 
 #### f) Une instance servie en HTTP (rév. 4.9)
 
@@ -1814,6 +1828,13 @@ jamais d'une session pour réécrire autre chose.
 **(rév. 4.8)** En mode `agent` : `agent:<identifiant>`, l'identifiant étant
 celui que l'opérateur donne à `okf-review resolve --agent`. Le préfixe suffit à
 distinguer, dans l'historique, ce qu'aucun humain n'a confirmé.
+**(rév. 4.10)** La même valeur est l'auteur git du commit de résolution
+(§ 4.4.e).
+
+**(rév. 4.10)** Le commit des vues régénérées (`--checks`, § 7.1) compte dans
+son sujet tous les plans de l'appel, y compris ceux qu'il saute comme déjà
+résolus : ses vues suivent leurs résolutions, faites par un appel précédent
+sans `--checks`. Il n'est créé que si les contrôles ont réécrit une vue.
 
 ---
 
@@ -2379,9 +2400,34 @@ l'opérateur n'a rien à exposer, et peut être éteinte) ; la boîte dans un d�
 propositions dans une base publique en mode équipe (l'identité d'un
 collaborateur y serait publiée).
 
+### rév. 4.10 — le relecteur, auteur des résolutions (post-J5-decies)
+
+Origine : décision du propriétaire du 16/12/2026, sur le retour d'un banc de
+revue en mode agent. (1) Dans `git log`, tous les commits d'une base avaient
+l'auteur `okf-hub` : savoir qui avait intégré une proposition — un humain, ou
+quel agent — demandait de lire les trailers commit par commit, et un opérateur
+qui posait `GIT_AUTHOR_*` pour son agent voyait ces variables purgées (§ 4.4.e)
+sans effet. (2) Une revue qui résout d'abord sans `--checks`, puis relance avec
+`--checks`, produisait un commit de vues réel au sujet trompeur, « après 0
+résolution(s) », lu comme un commit vide. Aucun mécanisme du § 4.4.b n'est
+touché : même index temporaire, même verrou, même committer ; seule la variable
+`GIT_AUTHOR_*` du commit de résolution change.
+
+| § amendé | Objet |
+|---|---|
+| § 4.4.e | Exception : l'auteur d'un commit de résolution est le relecteur, adresse `review@local` ; le committer reste le hub |
+| § 7.1, § 7.2 | Le relecteur, auteur git ; le sujet du commit de vues compte les plans déjà résolus |
+
+Non retenu : un auteur pour chaque commit du hub, celui d'un dépôt compris
+(l'identité d'un appelant, déclarée ou authentifiée, deviendrait une identité
+git, ce que la rév. 4.9 exclut) ; une adresse construite à partir du relecteur
+(elle suggérerait une boîte qui n'existe pas) ; retirer le commit de vues
+quand le lot ne résout rien de neuf (ses vues sont réelles : un lot interrompu
+se termine ainsi).
+
 ---
 
-*Fin de spécification (rév. 4.9).* **Toute déviation par rapport aux principes du
+*Fin de spécification (rév. 4.10).* **Toute déviation par rapport aux principes du
 § 1 ou aux mécanismes du § 4.4.b doit être remontée au propriétaire du projet
 avant implémentation.** En cas de conflit non identifié entre deux révisions,
 **la plus ancienne prévaut** et le conflit est remonté.
