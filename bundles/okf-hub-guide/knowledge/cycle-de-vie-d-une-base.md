@@ -6,10 +6,17 @@ description: >
   et le moyen employé. Aucun outil MCP ne crée ni ne supprime une base, et c'est
   délibéré.
 tags: [kb_hub_rescan, kb_propose, kb-review, okf-review]
-applies-to: "rév. 4.8"
+applies-to: "rév. 4.10"
 generated:
   by: "claude-code/opus-5"
   at: 2026-08-30T00:00:00Z
+verified:
+  - by: claude-code/sonnet-5.6
+    at: 2026-12-23T00:00:00Z
+    note: >-
+      relu contre la rév. 4.10 : instance HTTP (mode local), seuil du rangeur,
+      auteur des commits de résolution ; réception par la réplique et collect
+      dits non codés
 ---
 
 # Cycle de vie d'une base
@@ -94,6 +101,15 @@ Vérifie ensuite, depuis une session : la base apparaît dans la liste avec son
 nombre de documents ; ses règles sortent ; une recherche sur un mot du premier
 document le trouve ; une proposition d'essai se dépose et se relit.
 
+### Servir le hub : stdio ou HTTP
+
+Par défaut, chaque client lance sa propre instance (stdio). L'opérateur peut
+aussi lancer une seule instance permanente servie en HTTP (rév. 4.9) : mêmes
+outils, mêmes sorties. Elle n'envoie
+aucune notification : la liste des bases d'un client peut rester ancienne dans
+les descriptions, mais une base arrivée est trouvée dès qu'on la nomme ou qu'on
+liste. Seul le **mode local** est codé ; le mode équipe est spécifié, pas codé.
+
 ## 3. Alimenter
 
 Par des propositions, et seulement par elles. Voir `proposer.md`.
@@ -114,8 +130,12 @@ qu'il utilise déjà lui-même ; commiter avant confirmation explicite de l'huma
 Une base aux deux clés du mode agent (voir `roles-et-ecriture.md`) se revoit
 sans confirmation humaine : `okf-ranger`, lancé par une tâche planifiée, ouvre
 une session pour chaque base qui a des propositions en attente, et pour celles-là
-seulement. L'outil borne ce qu'elle peut intégrer ; le reste attend l'humain.
+seulement, une fois le seuil de l'opérateur atteint (par défaut cinq
+propositions, ou une attente de vingt-quatre heures). L'outil borne ce qu'elle peut intégrer ; le reste attend l'humain.
 La réconciliation, elle, reste un geste humain : le mode agent la refuse.
+
+Le commit d'une résolution a pour auteur le relecteur, humain ou
+`agent:<identifiant>`, et pour committer le hub : l'historique dit qui a décidé.
 
 La première étape d'une revue humaine est la **réconciliation**, et elle ne se saute
 pas : elle rattrape les propositions écrites sur disque dont le commit n'a pas
@@ -136,6 +156,10 @@ la date de sa copie. Elle lit (`kb_search`, `kb_read`, `kb_find`,
 ses instructions disent où proposer. Une base ne t'y est servie que si ton
 identité figure dans sa visibilité ; une base fermée se répond comme une base
 absente.
+
+La rév. 4.9 prévoit que la réplique reçoive des propositions de personnes
+autorisées, puis que `okf-hub collect` les relève sur la machine du hub. **Ni la
+réception ni la commande n'existent encore.**
 
 ## 6. Retirer
 

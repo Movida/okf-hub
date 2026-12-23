@@ -5,10 +5,16 @@ description: >
   Qui peut modifier un corpus, par quel moyen, et pourquoi une session
   consommatrice ne le peut pas même quand l'erreur est évidente.
 tags: [kb_propose, kb-review, okf-review]
-applies-to: "rév. 4.8"
+applies-to: "rév. 4.10"
 generated:
   by: "claude-code/opus-5"
   at: 2026-08-30T00:00:00Z
+verified:
+  - by: claude-code/sonnet-5.6
+    at: 2026-12-23T00:00:00Z
+    note: >-
+      relu contre la rév. 4.10 : instance HTTP (mode local), seuil du rangeur,
+      relecteur auteur des commits de résolution ; mode équipe dit non codé
 ---
 
 # Les trois rôles, et la frontière de confiance à l'écriture
@@ -46,7 +52,10 @@ clés** sont tournées : son manifeste déclare `review: agent`, et l'opérateur
 inscrite dans la liste `agent-review` de la configuration locale du hub — une
 seule clé ne suffit pas. Le gestionnaire est alors une session lancée par une
 tâche planifiée (`okf-ranger`), qui ne passe que les propositions en attente,
-base par base.
+base par base. Il n'ouvre pas de session à chaque dépôt : il attend qu'une base
+ait assez de propositions, ou que la plus ancienne ait assez attendu (deux
+seuils réglés par l'opérateur, cinq propositions ou vingt-quatre heures par
+défaut).
 
 Ce qui borne cette session n'est pas sa prudence, c'est l'outil : `okf-review
 resolve --agent <identifiant>` refuse tout le lot s'il touche à la gouvernance,
@@ -56,9 +65,15 @@ proposition sans reprendre une de ses sources. Ce qui demande un jugement
 **reste en attente** et remonte à l'humain ; un rejet porte son motif, lisible
 par `kb_proposal_status`. Chaque commit est signé `Reviewed-By: agent:<identifiant>`.
 
+Qui a décidé se lit aussi dans git : l'**auteur** d'un commit de résolution est
+le relecteur (la valeur de `Reviewed-By`), le hub n'en étant que le committer.
+Depuis la rév. 4.10, `git log --author=agent:` liste donc ce qu'aucun humain
+n'a confirmé ; pour les résolutions plus anciennes, cherche le trailer
+`Reviewed-By: agent:`.
+
 Pour toi, session consommatrice, rien ne change dans la manière de proposer.
-Deux choses à savoir seulement : le verdict arrive au passage suivant du
-rangeur, pas à la seconde ; et une proposition **sourcée** a toutes les chances
+Deux choses à savoir seulement : le verdict arrive quand le rangeur passe et
+que son seuil est atteint, souvent le lendemain et pas à la seconde ; et une proposition **sourcée** a toutes les chances
 d'être intégrée sans humain, une proposition sans source sera rejetée ou
 attendra.
 
@@ -69,6 +84,16 @@ lui qui décide du **niveau** de chaque base — privée ou partagée — et des
 revues en mode agent : ces deux listes vivent dans la configuration locale du
 hub, hors de portée de toute session. Ses moyens
 sont `git` et le shell, pas MCP. Voir `cycle-de-vie-d-une-base.md`.
+
+## Plusieurs clients, une instance
+
+Une instance du hub peut aussi être servie en HTTP par l'opérateur : un seul
+processus partagé par tous les clients, avec les mêmes outils et les mêmes
+rôles. Seul le mode local existe : aucune authentification, l'appelant est tenu
+pour l'opérateur. Le
+mode équipe (identité vérifiée par un proxy, visibilité et droit de proposer par
+personne) est **spécifié (rév. 4.9) mais pas codé** : n'y compte pas, et
+`submitted_by` reste déclaratif partout.
 
 ## La frontière, et pourquoi elle ne souffre pas d'exception
 

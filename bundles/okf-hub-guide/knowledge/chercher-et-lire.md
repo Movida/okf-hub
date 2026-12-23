@@ -5,7 +5,7 @@ description: >
   Les séquences d'appels, le choix d'une base, et les mécanismes de recherche et
   de lecture qu'il faut comprendre pour ne pas rapatrier des documents entiers.
 tags: [kb_list, kb_search, kb_read, kb_find]
-applies-to: "rév. 4.8"
+applies-to: "rév. 4.10"
 generated:
   by: "claude-code/opus-5"
   at: 2026-08-30T00:00:00Z
@@ -34,6 +34,11 @@ verified:
       relu contre la rév. 4.8 : la projection `select` des données déclarées
       est décrite ; la recherche reste plein texte, le mode par le sens prévu
       par la spécification n'est pas livré
+  - by: claude-code/sonnet-5.6
+    at: 2026-12-23T00:00:00Z
+    note: >-
+      relu contre la rév. 4.10 : descriptions courtes au-delà de la limite d'un
+      client, occurrence du frontmatter nommée, extraits bornés
 ---
 
 # Chercher et lire, sans gaspiller de contexte
@@ -50,9 +55,11 @@ kb_read    → la section utile, pas le fichier
 ```
 
 `kb_list` n'est en général **pas** nécessaire au début : les descriptions des
-outils énumèrent déjà les bases connues avec leur objet. C'est fait pour que tu
-routes ta requête sans dépenser un appel. Appelle `kb_list` quand tu as besoin du
-nombre de documents, des propositions en attente — et de la date de la plus
+outils énumèrent déjà les bases connues. C'est fait pour que tu routes ta requête
+sans dépenser un appel. Quand les bases sont nombreuses, ces descriptions n'en
+donnent que le nom et le titre, pour ne pas être coupées par le client : l'objet
+de chacune est alors dans la sortie de `kb_list`. Appelle-le aussi quand tu as
+besoin du nombre de documents, des propositions en attente — et de la date de la plus
 ancienne, qui dit depuis quand la revue n'a pas eu lieu —, ou quand une base
 vient d'être importée.
 
@@ -85,10 +92,16 @@ tables des matières et des journaux : denses en texte de liens, ils matchent
 beaucoup et n'apprennent rien. Ils passent derrière tout autre document, et la
 sortie le signale. S'ils remontent en tête, c'est qu'il n'y avait rien d'autre.
 
+**Le frontmatter se nomme, il ne se recopie pas.** Quand l'occurrence est dans le
+frontmatter d'un document, la sortie dit dans quel champ, sans le reproduire.
+Les extraits du corps sont eux aussi bornés en lignes et en largeur : pour le
+texte entier, lis la section.
+
 **La troncature par le volume, pas par le nombre.** La sortie est plafonnée en
 taille, pas en nombre de résultats : `max_results` fixe combien de résultats
 sont *candidats*, mais l'écriture s'arrête dès que l'un d'eux dépasse ce qui
-reste de budget, et rien derrière lui n'est montré. Si tu vois
+reste de budget, et rien derrière lui n'est montré. Seul le premier résultat est toujours
+émis, même s'il est gros. Si tu vois
 `[résultats tronqués, … omis]`, monter ou baisser `max_results` ne fera
 jamais réapparaître ce qui a été coupé : seule une requête plus précise, qui
 change le classement, y change quelque chose.

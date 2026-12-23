@@ -5,7 +5,7 @@ description: >
   Ce qui fait qu'une proposition est intégrée plutôt que rejetée, le contresens
   le plus fréquent sur schema.yaml, et comment retrouver la résolution.
 tags: [kb_propose, kb_proposal_status, kb_governance]
-applies-to: "rév. 4.8"
+applies-to: "rév. 4.10"
 generated:
   by: "claude-code/opus-5"
   at: 2026-08-30T00:00:00Z
@@ -20,6 +20,11 @@ verified:
     note: >-
       rév. 4.8 : une réplique ne reçoit pas de proposition, ses instructions
       disent où proposer ; une base en mode agent peut être revue sans humain
+  - by: claude-code/sonnet-5.6
+    at: 2026-12-23T00:00:00Z
+    note: >-
+      relu contre la rév. 4.10 : réplique toujours sans dépôt (la réception
+      prévue par la rév. 4.9 n'est pas codée), seuil de la revue en mode agent
 ---
 
 # Déposer une proposition, et en relire le verdict
@@ -119,13 +124,19 @@ seulement qu'une proposition peut être verrouillée, commitée puis revue. Les
 instructions de la réplique disent par quelle voie proposer : suis-la, ne
 cherche pas à écrire ailleurs.
 
+La spécification (rév. 4.9) prévoit qu'une réplique puisse un jour recevoir des
+propositions dans une boîte que l'opérateur relève, et les signer de l'identité
+de l'appelant. **Rien de cela n'est codé** : aujourd'hui, une réplique ne reçoit
+aucune proposition.
+
 ## Après le dépôt
 
 **Rien n'est intégré.** Le corpus n'a pas bougé. Ta proposition attend une revue,
 qui peut prendre des jours. Ne raisonne pas comme si le fait était désormais dans
 la base. Dans une base revue en mode agent, la revue passe sans humain mais dans
-des bornes fixes : ce qui en sort est escaladé et reste en attente (voir
-`roles-et-ecriture.md`).
+des bornes fixes : ce qui en sort est escaladé et reste en attente. Elle attend
+aussi un seuil (plusieurs propositions ou une attente maximale) : par défaut,
+une proposition seule peut attendre vingt-quatre heures (voir `roles-et-ecriture.md`).
 
 **Note l'identifiant** retourné au dépôt. C'est lui qui te permettra de retrouver
 le verdict, dans cette session ou dans une autre :
