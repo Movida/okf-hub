@@ -8,7 +8,10 @@ attente — aucun modèle n'est lancé pour rien. Il la saute aussi sous le seui
 moins de `ranger-min-pending` propositions (5 par défaut) et aucune qui attende
 depuis `ranger-max-wait-hours` heures (24) — deux clés de
 `hub-config.local.yaml`. Lancé chaque heure, il sort alors en quelques secondes
-sans session ; `--sans-seuil` l'ignore. Sinon, il lance une session
+sans session ; `--sans-seuil` l'ignore. Il la saute enfin quand rien n'a changé
+depuis que la dernière session a tout laissé à l'humain (mêmes propositions,
+même gouvernance : empreinte dans `.okf-ranger.json`, à la racine du hub) : la
+relancer rejouerait la même escalade à chaque passage. Sinon, il lance une session
 Claude Code non interactive (`claude -p`) qui suit la skill `kb-review`, sous
 des permissions fixées ici et nulle part ailleurs :
 
@@ -29,6 +32,8 @@ ses règles avant toute résolution. Ce qui demande un humain reste dans
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -43,6 +48,9 @@ from .errors import ToolError
 from .review import AGENT_IMPOSE, _registry, load_pending
 
 AGENT_DEFAUT = "rangeur"
+
+#: Ce que la dernière session de chaque base a laissé à l'humain (locale, non versionnée).
+ETAT = ".okf-ranger.json"
 
 CONSIGNE = """\
 Tu es le gestionnaire de la base de connaissance « {base} », en mode agent, sans humain.
@@ -86,6 +94,37 @@ def sous_le_seuil(nombre: int, heures: float | None, config) -> bool:
     return nombre < config.ranger_min_pending and (heures or 0) < config.ranger_max_wait_hours
 
 
+def empreinte(base, propositions) -> str:
+    """Ce dont dépend le verdict d'une session : les propositions en attente et
+    les règles de la base. Tout changement de l'un ou de l'autre rouvre la revue."""
+    h = hashlib.sha256()
+    regles = [base.root / nom for nom in ("okf-bundle.yaml", "GOVERNANCE.md", "schema.yaml")]
+    for chemin in [*regles, *sorted(p.path for p in propositions)]:
+        contenu = chemin.read_bytes() if chemin.is_file() else b""
+        h.update(f"{chemin.name}\0{len(contenu)}\0".encode() + contenu)
+    return h.hexdigest()
+
+
+def lire_etat(hub: Path) -> dict:
+    """Illisible ou absent : vide. Au pire une session de trop, jamais un oubli."""
+    try:
+        etat = json.loads((hub / ETAT).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return etat if isinstance(etat, dict) else {}
+
+
+def noter_etat(hub: Path, nom: str, valeur: str | None) -> None:
+    etat = lire_etat(hub)
+    if valeur is None:
+        etat.pop(nom, None)
+    else:
+        etat[nom] = valeur
+    tmp = hub / f"{ETAT}.tmp"
+    tmp.write_text(json.dumps(etat, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    tmp.replace(hub / ETAT)
+
+
 def commande(claude: str, consigne: str, okf_review: Path, hub: Path, modele: str | None) -> list[str]:
     cmd = [claude, "-p", consigne, "--permission-mode", "acceptEdits",
            "--allowedTools", *outils_permis(okf_review),
@@ -102,7 +141,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--model", default=None, help="modèle de la session (défaut : celui de claude)")
     parser.add_argument("--sec", action="store_true", help="dire ce qui serait lancé, sans rien lancer")
     parser.add_argument("--sans-seuil", action="store_true",
-                        help="lancer dès qu'une proposition attend, sans ranger-min-pending ni ranger-max-wait-hours")
+                        help="lancer dès qu'une proposition attend, sans ranger-min-pending ni ranger-max-wait-hours, "
+                             "même si la dernière session a déjà tout laissé à l'humain")
     parser.add_argument("bases", nargs="*")
     args = parser.parse_args(argv)
 
@@ -141,6 +181,10 @@ def main(argv: list[str] | None = None) -> int:
                   f"({registry.config.ranger_min_pending} propositions ou "
                   f"{registry.config.ranger_max_wait_hours} h), aucune session.")
             continue
+        if not args.sans_seuil and lire_etat(hub).get(nom) == empreinte(base, attente):
+            print(f"{nom} : {avant} en attente, déjà laissée(s) à l'humain par la dernière session, "
+                  "rien n'a changé depuis : aucune session.")
+            continue
         if not claude:
             print(f"{nom} : {avant} en attente, mais `claude` est introuvable (OKF_RANGER_CLAUDE)")
             echecs += 1
@@ -159,7 +203,11 @@ def main(argv: list[str] | None = None) -> int:
                              env={**os.environ, AGENT_IMPOSE: args.agent})
         duree = time.monotonic() - debut
         registry.scan()
-        apres = len(load_pending(registry.get(nom)))
+        base = registry.get(nom)
+        reste = load_pending(base)
+        apres = len(reste)
+        # Seule une session menée à son terme vaut verdict : un échec se rejoue au passage suivant.
+        noter_etat(hub, nom, empreinte(base, reste) if fin.returncode == 0 and reste else None)
         hublog.info(f"okf-ranger : {nom} : {avant} → {apres} en attente en {duree:.0f} s (claude {fin.returncode})")
         print(f"{nom} : {avant} → {apres} en attente, {duree:.0f} s, claude {fin.returncode}")
         if fin.stdout.strip():

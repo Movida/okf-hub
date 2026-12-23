@@ -5,6 +5,16 @@ Le projet suit la version de la spécification qu'il implémente : `bundle-spec 
 
 ## [Non publié]
 
+### Corrigé — okf-ranger ne rejoue plus une escalade inchangée
+
+- Une proposition laissée à l'humain restait au-dessus du seuil d'ancienneté :
+  chaque passage horaire rouvrait une session pour la laisser de nouveau (vu
+  15 fois en 29 h sur deux propositions). Après une session menée à son terme,
+  l'empreinte de ce qui reste (propositions et règles de la base) est notée dans
+  `.okf-ranger.json`, à la racine du hub ; tant qu'elle ne change pas, aucune
+  session. Un ajout, une retouche ou un changement de gouvernance la rouvre ;
+  `--sans-seuil` l'ignore.
+
 ### Modifié — le relecteur, auteur des résolutions (rév. 4.10, § 4.4.e, § 7.2)
 
 - Un commit de résolution a pour **auteur** le relecteur, la valeur de

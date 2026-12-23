@@ -17,6 +17,9 @@
 hub.log
 *.log
 
+# Ce que la dernière session d'okf-ranger a laissé à l'humain, base par base.
+/.okf-ranger.json
+
 # Verrous de base (§ 4.4.b.1) — ceinture et bretelles, ils vivent dans les
 # dépôts de bases, jamais ici.
 .okf-hub.lock

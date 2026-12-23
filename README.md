@@ -710,6 +710,8 @@ Pour chaque base aux deux clés qui a des propositions en attente — et seuleme
 celles-là : aucun modèle n'est lancé pour rien —, et qui atteint le seuil — au
 moins `ranger-min-pending` propositions (5 par défaut), ou une qui attend depuis
 `ranger-max-wait-hours` heures (24) ; `--sans-seuil` l'ignore —, `okf-ranger`
+(sauf si la dernière session a déjà laissé ces mêmes propositions à l'humain,
+sous les mêmes règles : il le dit et n'en rejoue pas)
 lance une session
 `claude -p` qui suit la skill `kb-review`, sous des permissions qu'il fixe : elle
 lit le hub, n'exécute que `bin/okf-review` (par son chemin absolu ; une commande
