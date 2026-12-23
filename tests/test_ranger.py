@@ -165,3 +165,45 @@ def test_seuil_invalide_refuse(poste, valeur):
     hub_root, registry = poste
     with pytest.raises(ValueError, match="ranger-min-pending"):
         _seuil(hub_root, registry, **{"ranger-min-pending": valeur})
+
+
+def test_escalade_inchangee_non_rejouee(poste, faux_claude, capsys):
+    hub_root, registry = poste
+    _depose(registry, "base-p")
+    for _ in range(3):
+        assert ranger.main(["--hub-root", str(hub_root), "base-p"]) == 0
+    assert len(faux_claude()) == 1
+    assert "déjà laissée(s) à l'humain" in capsys.readouterr().out
+    ranger.main(["--hub-root", str(hub_root), "--sans-seuil", "base-p"])
+    assert len(faux_claude()) == 2
+
+
+@pytest.mark.parametrize("changement", ["ajout", "retouche", "gouvernance", "état illisible"])
+def test_escalade_rouverte_par_un_changement(poste, faux_claude, changement):
+    hub_root, registry = poste
+    _depose(registry, "base-p")
+    ranger.main(["--hub-root", str(hub_root), "base-p"])
+    base = registry.get("base-p")
+    if changement == "ajout":
+        _depose(registry, "base-p")
+    elif changement == "retouche":
+        p = review.load_pending(base)[0].path
+        p.write_text(p.read_text(encoding="utf-8") + "\nPrécision.\n", encoding="utf-8")
+    elif changement == "gouvernance":
+        with (base.root / "GOVERNANCE.md").open("a", encoding="utf-8") as f:
+            f.write("\nUne règle de plus.\n")
+    else:
+        (hub_root / ranger.ETAT).write_text("{", encoding="utf-8")
+    ranger.main(["--hub-root", str(hub_root), "base-p"])
+    assert len(faux_claude()) == 2
+
+
+def test_session_en_echec_rejouee(poste, tmp_path, monkeypatch):
+    hub_root, registry = poste
+    script = tmp_path / "claude-en-echec"
+    script.write_text(f"#!{sys.executable}\nimport sys\nsys.exit(1)\n", encoding="utf-8")
+    script.chmod(script.stat().st_mode | stat.S_IEXEC)
+    monkeypatch.setenv("OKF_RANGER_CLAUDE", str(script))
+    _depose(registry, "base-p")
+    assert ranger.main(["--hub-root", str(hub_root), "base-p"]) == 1
+    assert ranger.lire_etat(hub_root) == {}
