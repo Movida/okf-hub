@@ -3,6 +3,14 @@
 Historique des changements du corpus, groupé par date (convention OKF § 9), le
 plus récent en premier. Le gestionnaire y ajoute une ligne à chaque intégration.
 
+## 2026-12-23
+
+* **Guide en rév. 4.10** : instance servie en HTTP (mode local seulement), seuil
+  avant la revue en mode agent, relecteur auteur git des commits de résolution,
+  descriptions de bases abrégées quand elles sont nombreuses, extraits de
+  recherche bornés. Le mode équipe et la réception de propositions par la
+  réplique (rév. 4.9) sont dits spécifiés et non codés.
+
 ## 2026-11-18
 
 * **Cycle de vie** et **Rôles** : mise à jour de suivi, livrée avec le code
