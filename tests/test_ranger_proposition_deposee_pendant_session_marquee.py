@@ -10,7 +10,7 @@ import pytest
 from okf_hub import ranger
 
 
-@pytest.mark.parametrize("pendant", ["depot", "modification"])
+@pytest.mark.parametrize("pendant", ["depot", "modification", "regle"])
 def test_proposition_non_vue_relance_une_session(tmp_path, monkeypatch, pendant):
     racine = tmp_path / "base"
     attente = racine / "pending"
@@ -25,8 +25,9 @@ def test_proposition_non_vue_relance_une_session(tmp_path, monkeypatch, pendant)
     def session(cmd, **kwargs):
         sessions.append(cmd)
         if len(sessions) == 1:
-            nom = "p2.md" if pendant == "depot" else "p1.md"
-            (attente / nom).write_text("arrivée pendant la session", encoding="utf-8")
+            cible = {"depot": attente / "p2.md", "modification": attente / "p1.md",
+                     "regle": racine / "GOVERNANCE.md"}[pendant]
+            cible.write_text("arrivée pendant la session", encoding="utf-8")
         return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
     monkeypatch.setenv("OKF_RANGER_CLAUDE", "claude-factice")
