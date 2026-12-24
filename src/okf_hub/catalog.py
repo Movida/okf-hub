@@ -229,7 +229,7 @@ def _pending_proposals(base_root: Path) -> list[Path]:
     return sorted(p for p in pending.iterdir() if p.is_file() and p.suffix == ".md")
 
 
-def _remotes(base_root: Path) -> list[str]:
+def _remotes(base_root: Path) -> list[str] | None:
     result = subprocess.run(
         ["git", "-C", str(base_root), "remote"],
         capture_output=True,
@@ -237,7 +237,8 @@ def _remotes(base_root: Path) -> list[str]:
         timeout=GIT_TIMEOUT_S,
     )
     if result.returncode != 0:
-        return []
+        # Avec un `.git`, l'échec de git ne prouve pas l'absence de remote.
+        return None if (base_root / ".git").exists() else []
     return [ligne for ligne in result.stdout.splitlines() if ligne.strip()]
 
 
@@ -253,7 +254,10 @@ def _push_status(base_root: Path) -> tuple[str, int]:
       l'amont suivi.
     - `"a-jour"` : rien de local en avance sur l'amont suivi.
     """
-    if not _remotes(base_root):
+    remotes = _remotes(base_root)
+    if remotes is None:
+        return ("illisible", 0)
+    if not remotes:
         return ("aucun-remote", 0)
     amont = subprocess.run(
         ["git", "-C", str(base_root), "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"],
@@ -312,7 +316,9 @@ def retire(config: HubConfig, name: str, *, force: bool = False) -> RetireReport
         )
 
     statut, n = _push_status(cible)
-    if statut == "en-avance":
+    if statut == "illisible":
+        raisons.append("état git impossible à vérifier (`git remote` a échoué)")
+    elif statut == "en-avance":
         raisons.append(f"{n} commit(s) local(aux) non poussé(s) vers l'amont suivi")
     elif statut == "sans-suivi":
         raisons.append(
