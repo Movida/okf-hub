@@ -85,6 +85,13 @@ def _git(*args: str) -> str:
     ).stdout
 
 
+def _chemins(*args: str) -> list[str]:
+    """Chemins ajoutés, modifiés ou renommés (pas les suppressions)."""
+    # Les en-têtes `+++ b/` manquent aux renommages purs, fichiers vides ou binaires.
+    sortie = _git(*args, "--name-only", "-z", "--diff-filter=d")
+    return [c.lstrip("\n") for c in sortie.split("\0") if c.strip()]
+
+
 def _lignes_ajoutees(diff: str):
     """(fichier, texte) pour chaque ligne ajoutée d'un diff, chemins compris."""
     fichier = "?"
@@ -130,6 +137,7 @@ def _poussee(stdin: str) -> list[tuple[str, str]]:
             elements += [(f"{court} (auteur, message)", l) for l in entete.splitlines()]
             diff = _git("show", "--format=", "-p", "--no-color", sha)
             elements += [(f"{court} {f}", t) for f, t in _lignes_ajoutees(diff)]
+            elements += [(f"{court} {c}", c) for c in _chemins("show", "--format=", sha)]
     return elements
 
 
@@ -150,6 +158,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if argv[0] == "index":
         elements = list(_lignes_ajoutees(_git("diff", "--cached", "-U0", "--no-color")))
+        elements += [(c, c) for c in _chemins("diff", "--cached")]
         quoi = "ce commit"
     elif argv[0] == "message":
         texte = Path(argv[1]).read_text(encoding="utf-8", errors="replace")
