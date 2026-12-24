@@ -155,7 +155,9 @@ def elements(racine: Path, commits: list[str]) -> list[Ligne]:
         entete = _git(racine, "log", "-1", "--format=%an <%ae>%n%cn <%ce>%n%B", sha).stdout
         out += [Ligne(court, "(auteur, message)", l) for l in entete.splitlines()]
         # `--root` : le premier commit d'une base se compare à l'arbre vide.
-        diff = _git(racine, "show", "--root", "--format=", "-p", "--no-color", "--no-ext-diff",
+        # Sans `quotePath=false`, un chemin accentué sort échappé et échappe aux termes privés.
+        diff = _git(racine, "-c", "core.quotePath=false",
+                    "show", "--root", "--format=", "-p", "--no-color", "--no-ext-diff",
                     "--no-renames", sha).stdout
         out += lignes_ajoutees(diff, court)
     return out
