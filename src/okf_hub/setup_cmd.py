@@ -257,7 +257,12 @@ def _write_claude_desktop_entry(path: Path, python: str, hub_root: Path) -> None
         "args": ["-m", "okf_hub", "--hub-root", str(hub_root)],
     }
     tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(charge, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    # La config peut porter des jetons : jamais plus lisible que l'original, même le temporaire.
+    tmp.unlink(missing_ok=True)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as flux:
+        flux.write(json.dumps(charge, indent=2, ensure_ascii=False) + "\n")
+    tmp.chmod(path.stat().st_mode & 0o777)
     tmp.replace(path)
 
 
