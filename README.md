@@ -51,7 +51,8 @@ uv run okf-hub setup
    `.devcontainer/deploy-keys.sh` (idempotent : relancer `okf-hub setup`
    après avoir enregistré une clé sur GitHub la valide).
 3. **Client MCP** — enregistre `okf-hub` auprès de Claude Code (`claude mcp
-   add`) si la commande `claude` est dans le PATH, et met à jour la config de
+   add`) si la commande `claude` est dans le PATH, signale une entrée restée sur
+   un autre clone (que `add` ne remplace pas), et met à jour la config de
    Claude Desktop si elle est détectée sur la machine.
 4. **Bases livrées** — installe ce qui manque dans `bases/` (déjà fait
    automatiquement au premier démarrage du serveur ; utile ici pour une
