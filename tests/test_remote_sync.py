@@ -11,6 +11,7 @@ from __future__ import annotations
 import contextlib
 import os
 import subprocess
+import threading
 import sys
 from pathlib import Path
 
@@ -20,6 +21,7 @@ import yaml
 from conftest import HUB_ROOT, git
 
 from okf_hub import hublog, remote_sync
+from okf_hub import remote_sync
 from okf_hub.config import HubConfig
 from okf_hub.errors import BASE_BUSY, ToolError
 
@@ -294,3 +296,23 @@ def test_sync_on_start_false_desactive(hub, base_clonee, canonique, tmp_path):
     _lancer_le_serveur(hub_root)
 
     assert git(base_clonee, "rev-parse", "HEAD").strip() == sha_avant
+
+
+def test_les_bases_se_synchronisent_ensemble(hub, monkeypatch):
+    """Une base lente ne retarde pas les autres : sinon l'ouverture coûte la somme."""
+    hub_root, _ = hub
+    config = HubConfig.load(hub_root)
+    repos = [config.bases_dir / nom for nom in ("a", "b", "c")]
+    rendez_vous = threading.Barrier(len(repos), timeout=5)
+    passees = []
+
+    def lente(repo):
+        rendez_vous.wait()  # à la suite, le premier attendrait seul et échouerait
+        passees.append(repo)
+
+    monkeypatch.setattr(remote_sync, "_candidate_dirs", lambda _: repos)
+    monkeypatch.setattr(remote_sync, "sync_one", lente)
+
+    remote_sync.sync_all(config)
+
+    assert sorted(passees) == repos
