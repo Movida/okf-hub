@@ -210,12 +210,19 @@ def import_entry(
     if cible.exists():
         raise CatalogError(f"'{cible}' existe déjà")
     config.bases_dir.mkdir(parents=True, exist_ok=True)
-    subprocess.run(
-        ["git", "clone", "--quiet", "--", entree.url, str(cible)],
-        capture_output=True,
-        check=True,
-        timeout=GIT_TIMEOUT_S,
-    )
+    try:
+        subprocess.run(
+            ["git", "clone", "--quiet", "--", entree.url, str(cible)],
+            capture_output=True,
+            check=True,
+            timeout=GIT_TIMEOUT_S,
+        )
+    except subprocess.TimeoutExpired as exc:
+        # git tué par SIGKILL ne nettoie pas : la base partielle bloquerait la relance.
+        shutil.rmtree(cible, ignore_errors=True)
+        raise CatalogError(
+            f"clone de '{name}' interrompu : délai de {GIT_TIMEOUT_S} s dépassé"
+        ) from exc
     return cible
 
 
