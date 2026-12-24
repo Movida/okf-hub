@@ -108,7 +108,8 @@ def lines_outside_fences(text: str) -> Iterator[tuple[int, str]]:
     fence: str | None = None
     for idx, line in enumerate(text.split("\n")):
         m_fence = _FENCE.match(line)
-        if m_fence:
+        # CommonMark : un backtick après une clôture ``` en fait du code en ligne, pas un bloc.
+        if m_fence and not (m_fence.group("fence")[0] == "`" and "`" in m_fence.group("info")):
             marker = m_fence.group("fence")
             if fence is None:
                 fence = marker[0] * 3
