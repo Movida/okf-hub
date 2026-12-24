@@ -198,6 +198,8 @@ def main(argv: list[str] | None = None) -> int:
             print("  " + " ".join(cmd[:2]) + " <consigne> " + " ".join(f"'{c}'" if " " in c else c for c in cmd[3:]))
             shutil.rmtree(plans, ignore_errors=True)
             continue
+        # Contenu soumis à la session : ce qui arrive pendant qu'elle tourne n'a pas été examiné.
+        vues = {p.path: p.path.read_bytes() for p in attente}
         debut = time.monotonic()
         fin = subprocess.run(cmd, cwd=plans, capture_output=True, text=True,
                              env={**os.environ, AGENT_IMPOSE: args.agent})
@@ -207,7 +209,8 @@ def main(argv: list[str] | None = None) -> int:
         reste = load_pending(base)
         apres = len(reste)
         # Seule une session menée à son terme vaut verdict : un échec se rejoue au passage suivant.
-        noter_etat(hub, nom, empreinte(base, reste) if fin.returncode == 0 and reste else None)
+        examine = all(vues.get(p.path) == p.path.read_bytes() for p in reste)
+        noter_etat(hub, nom, empreinte(base, reste) if fin.returncode == 0 and reste and examine else None)
         hublog.info(f"okf-ranger : {nom} : {avant} → {apres} en attente en {duree:.0f} s (claude {fin.returncode})")
         print(f"{nom} : {avant} → {apres} en attente, {duree:.0f} s, claude {fin.returncode}")
         if fin.stdout.strip():
