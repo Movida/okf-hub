@@ -273,6 +273,9 @@ def parse_plan(raw: dict) -> Plan:
             )
         if edit.content is not None and edit.append is not None:
             raise ToolError(INVALID_INPUT, f"edits[{i}] : content et append sont exclusifs")
+        # `append` écrit en fin de fichier : accepter `section` l'ignorerait en silence.
+        if edit.section and edit.append is not None:
+            raise ToolError(INVALID_INPUT, f"edits[{i}] : section exige content, pas append")
         if not isinstance(edit.frontmatter, dict):
             raise ToolError(INVALID_INPUT, f"edits[{i}].frontmatter doit être un objet")
         edits.append(edit)
