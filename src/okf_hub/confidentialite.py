@@ -117,6 +117,12 @@ def _poussee(stdin: str) -> list[tuple[str, str]]:
         if len(champs) != 4 or champs[1] == ZERO:      # suppression de branche
             continue
         local, distant = champs[1], champs[3]
+        # `rev-list` ne rend que des commits : le message d'un tag annoté se lit sur l'objet.
+        objet = local
+        while _git("cat-file", "-t", objet).strip() == "tag":
+            contenu = _git("cat-file", "-p", objet)
+            elements += [(f"{objet[:12]} (tag annoté)", l) for l in contenu.splitlines()]
+            objet = contenu.split()[1]      # première ligne : `object <sha>`
         plage = [local, "--not", "--remotes"] if distant == ZERO else [f"{distant}..{local}"]
         for sha in _git("rev-list", *plage).split():
             court = sha[:12]
