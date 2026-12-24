@@ -81,8 +81,8 @@ class Proposal:
         return not (self.frontmatter.get("id") and self.frontmatter.get("submitted-by"))
 
 
-def _head_pending(base: Base) -> set[str]:
-    """Chemins de proposals/pending/ présents dans le tree de HEAD.
+def _dans_head(base: Base, sous_dossier: str) -> set[str]:
+    """Chemins d'un répertoire de propositions présents dans le tree de HEAD.
 
     On interroge HEAD plutôt que l'index : c'est HEAD qui porte l'invariant
     d'audit (§ 6.2), et un index partagé peut être désynchronisé par n'importe
@@ -90,13 +90,14 @@ def _head_pending(base: Base) -> set[str]:
     """
     if not gitops.has_head(base.root):
         return set()
-    out = gitops.git_output(base.root, ["ls-tree", "-r", "HEAD", "--name-only", "--", PENDING_SUBDIR])
-    return {line.strip() for line in out.splitlines() if line.strip()}
+    out = gitops.git_output(base.root, ["ls-tree", "-r", "-z", "HEAD", "--name-only", "--", sous_dossier])
+    # `-z` : sans lui, git échappe un nom accentué, qui ne se retrouverait pas.
+    return {chemin for chemin in out.split("\0") if chemin}
 
 
 def load_pending(base: Base) -> list[Proposal]:
     """Propositions en attente, triées par date de soumission (§ 7.1.3)."""
-    suivis = _head_pending(base)
+    suivis = _dans_head(base, PENDING_SUBDIR)
     out: list[Proposal] = []
     for path in base.pending_files():
         rel = path.relative_to(base.root).as_posix()
@@ -273,6 +274,9 @@ def parse_plan(raw: dict) -> Plan:
             )
         if edit.content is not None and edit.append is not None:
             raise ToolError(INVALID_INPUT, f"edits[{i}] : content et append sont exclusifs")
+        # `append` écrit en fin de fichier : accepter `section` l'ignorerait en silence.
+        if edit.section and edit.append is not None:
+            raise ToolError(INVALID_INPUT, f"edits[{i}] : section exige content, pas append")
         if not isinstance(edit.frontmatter, dict):
             raise ToolError(INVALID_INPUT, f"edits[{i}].frontmatter doit être un objet")
         edits.append(edit)
@@ -357,8 +361,13 @@ def _compose_edit(base: Base, edit: Edit, en_cours: dict[Path, str]) -> tuple[Pa
     return target, nouveau if nouveau.endswith("\n") else nouveau + "\n"
 
 
-def _resolve_proposal(base: Base, prop: Proposal, res: Resolution) -> tuple[Path, Path]:
-    """Enrichit le frontmatter et déplace le fichier. Retourne (ancien, nouveau)."""
+def _destination(base: Base, prop: Proposal, res: Resolution) -> Path:
+    sous_dossier = ACCEPTED_SUBDIR if res.resolution == "accepted" else REJECTED_SUBDIR
+    return base.root / sous_dossier / prop.path.name
+
+
+def _resolve_proposal(base: Base, prop: Proposal, res: Resolution) -> None:
+    """Enrichit le frontmatter et déplace le fichier."""
     fm = dict(prop.frontmatter)
     fm["status"] = res.resolution
     fm["resolution"] = res.resolution
@@ -375,12 +384,10 @@ def _resolve_proposal(base: Base, prop: Proposal, res: Resolution) -> tuple[Path
     )
     contenu = f"---\n{block}---\n\n{prop.body}\n"
 
-    sous_dossier = ACCEPTED_SUBDIR if res.resolution == "accepted" else REJECTED_SUBDIR
-    destination = base.root / sous_dossier / prop.path.name
+    destination = _destination(base, prop, res)
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_text(contenu, encoding="utf-8")
     prop.path.unlink()
-    return prop.path, destination
 
 
 def build_subject(plan: Plan) -> str:
@@ -469,30 +476,52 @@ def apply_plan(base: Base, plan: Plan) -> str:
         # calcul sert au --dry-run, qui ne peut donc pas diverger de l'exécution.
         planifie, _ = verify_plans(base, [plan])
 
-        touches: list[Path] = []
-        for cible, contenu in planifie.items():
-            cible.parent.mkdir(parents=True, exist_ok=True)
-            cible.write_text(contenu, encoding="utf-8")
-            touches.append(cible)
-
         trailers: list[tuple[str, str]] = []
         for res in plan.resolutions:
-            prop = index[res.id]
-            ancien, nouveau = _resolve_proposal(base, prop, res)
-            touches += [ancien, nouveau]
             trailers.append(("Proposal", res.id))
-            trailers.append(("Submitted-By", _one_line(prop.submitted_by)))
+            trailers.append(("Submitted-By", _one_line(index[res.id].submitted_by)))
         trailers.append(("Reviewed-By", plan.reviewed_by))
-
         message = gitops.build_message(build_subject(plan), trailers)
-        # Rév. 4.10, § 4.4.e : l'auteur est le relecteur — l'humain qui a
-        # confirmé, ou `agent:<id>` ; le hub reste le committer.
-        sha = gitops.commit_paths(
-            base.root, touches, message,
-            author=(plan.reviewed_by, gitops.REVIEW_EMAIL),
-        )
 
-    return sha
+        touches = list(planifie)
+        for res in plan.resolutions:
+            prop = index[res.id]
+            touches += [prop.path, _destination(base, prop, res)]
+        avant = {p: p.read_bytes() if p.is_file() else None for p in touches}
+        tete = _tete(base)
+        try:
+            for cible, contenu in planifie.items():
+                cible.parent.mkdir(parents=True, exist_ok=True)
+                cible.write_text(contenu, encoding="utf-8")
+            for res in plan.resolutions:
+                _resolve_proposal(base, index[res.id], res)
+            # Rév. 4.10, § 4.4.e : l'auteur est le relecteur — l'humain qui a
+            # confirmé, ou `agent:<id>` ; le hub reste le committer.
+            return gitops.commit_paths(
+                base.root, touches, message,
+                author=(plan.reviewed_by, gitops.REVIEW_EMAIL),
+            )
+        except BaseException:
+            # Sans commit, la résolution n'a pas eu lieu : le répertoire de travail
+            # revient à son état d'avant, et la même commande peut être relancée.
+            # Si HEAD a bougé, le commit est passé et c'est son contenu qui vaut.
+            if _tete(base) == tete:
+                _restaurer(avant)
+            raise
+
+
+def _tete(base: Base) -> str | None:
+    if not gitops.has_head(base.root):
+        return None
+    return gitops.git_output(base.root, ["rev-parse", "HEAD"]).strip()
+
+
+def _restaurer(avant: dict[Path, bytes | None]) -> None:
+    for chemin, contenu in avant.items():
+        if contenu is None:
+            chemin.unlink(missing_ok=True)
+        else:
+            chemin.write_bytes(contenu)
 
 
 # --- vérification sur copie jetable (rév. 4.3, § 7.1 étape 4 bis) -------------
@@ -675,8 +704,9 @@ def _deja_resolu(base: Base, plan: Plan) -> bool:
     """Le plan a-t-il déjà été exécuté ? Ce qui rend une suite reprenable.
 
     Toutes ses propositions ont quitté `pending/` pour `accepted/` ou
-    `rejected/` : sauté. Aucune n'en est sortie : à exécuter. Entre les deux,
-    l'état ne correspond à aucune exécution du plan — refusé plutôt que deviné.
+    `rejected/`, et ce déplacement est dans HEAD : sauté. Aucune n'en est sortie :
+    à exécuter. Entre les deux, l'état ne correspond à aucune exécution complète
+    du plan — refusé plutôt que deviné.
     """
     en_attente = {p.id for p in load_pending(base)}
     ids = [r.id for r in plan.resolutions]
@@ -697,6 +727,23 @@ def _deja_resolu(base: Base, plan: Plan) -> bool:
     absentes = [i for i in ids if i not in resolues]
     if absentes:
         raise ToolError(NOT_FOUND, f"propositions introuvables : {', '.join(absentes)}")
+    commitees = {
+        Path(c).stem for sous in (ACCEPTED_SUBDIR, REJECTED_SUBDIR) for c in _dans_head(base, sous)
+    }
+    en_suspens = [i for i in ids if i not in commitees]
+    if en_suspens:
+        # Processus tué entre les écritures et le commit : `apply_plan` n'a pas pu
+        # défaire. Sauter le plan ferait passer pour faite une résolution absente
+        # de l'historique.
+        raise ToolError(
+            INVALID_INPUT,
+            f"résolution jamais commitée : {', '.join(en_suspens)} — un passage précédent "
+            f"a été interrompu avant son commit. Examiner `git -C {base.root} status`, puis : "
+            "soit commiter à la main le corpus modifié et les propositions déplacées ; soit "
+            "annuler, en remettant d'abord ces propositions dans proposals/pending/ sans leurs "
+            "champs de résolution, puis en restaurant les seuls fichiers du corpus touchés. "
+            "Pas de `git clean` : une proposition jamais commitée y serait perdue",
+        )
     return True
 
 

@@ -94,13 +94,18 @@ def sous_le_seuil(nombre: int, heures: float | None, config) -> bool:
     return nombre < config.ranger_min_pending and (heures or 0) < config.ranger_max_wait_hours
 
 
-def empreinte(base, propositions) -> str:
-    """Ce dont dépend le verdict d'une session : les propositions en attente et
-    les règles de la base. Tout changement de l'un ou de l'autre rouvre la revue."""
-    h = hashlib.sha256()
+def soumis(base, propositions) -> dict[Path, bytes]:
+    """Ce dont dépend le verdict d'une session : les règles de la base et les
+    propositions en attente, avec leur contenu du moment."""
     regles = [base.root / nom for nom in ("okf-bundle.yaml", "GOVERNANCE.md", "schema.yaml")]
-    for chemin in [*regles, *sorted(p.path for p in propositions)]:
-        contenu = chemin.read_bytes() if chemin.is_file() else b""
+    chemins = [*regles, *sorted(p.path for p in propositions)]
+    return {c: c.read_bytes() if c.is_file() else b"" for c in chemins}
+
+
+def empreinte(contenus: dict[Path, bytes]) -> str:
+    """Tout changement de ce qui est soumis rouvre la revue."""
+    h = hashlib.sha256()
+    for chemin, contenu in contenus.items():
         h.update(f"{chemin.name}\0{len(contenu)}\0".encode() + contenu)
     return h.hexdigest()
 
@@ -181,7 +186,7 @@ def main(argv: list[str] | None = None) -> int:
                   f"({registry.config.ranger_min_pending} propositions ou "
                   f"{registry.config.ranger_max_wait_hours} h), aucune session.")
             continue
-        if not args.sans_seuil and lire_etat(hub).get(nom) == empreinte(base, attente):
+        if not args.sans_seuil and lire_etat(hub).get(nom) == empreinte(soumis(base, attente)):
             print(f"{nom} : {avant} en attente, déjà laissée(s) à l'humain par la dernière session, "
                   "rien n'a changé depuis : aucune session.")
             continue
@@ -198,6 +203,7 @@ def main(argv: list[str] | None = None) -> int:
             print("  " + " ".join(cmd[:2]) + " <consigne> " + " ".join(f"'{c}'" if " " in c else c for c in cmd[3:]))
             shutil.rmtree(plans, ignore_errors=True)
             continue
+        vus = soumis(base, attente)
         debut = time.monotonic()
         fin = subprocess.run(cmd, cwd=plans, capture_output=True, text=True,
                              env={**os.environ, AGENT_IMPOSE: args.agent})
@@ -206,8 +212,12 @@ def main(argv: list[str] | None = None) -> int:
         base = registry.get(nom)
         reste = load_pending(base)
         apres = len(reste)
-        # Seule une session menée à son terme vaut verdict : un échec se rejoue au passage suivant.
-        noter_etat(hub, nom, empreinte(base, reste) if fin.returncode == 0 and reste else None)
+        # Seule une session menée à son terme vaut verdict : un échec se rejoue au passage
+        # suivant. De même pour ce qui est arrivé pendant qu'elle tournait, proposition ou
+        # règle : elle ne l'a pas examiné.
+        restants = soumis(base, reste)
+        examine = fin.returncode == 0 and all(vus.get(c) == contenu for c, contenu in restants.items())
+        noter_etat(hub, nom, empreinte(restants) if reste and examine else None)
         hublog.info(f"okf-ranger : {nom} : {avant} → {apres} en attente en {duree:.0f} s (claude {fin.returncode})")
         print(f"{nom} : {avant} → {apres} en attente, {duree:.0f} s, claude {fin.returncode}")
         if fin.stdout.strip():

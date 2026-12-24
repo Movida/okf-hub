@@ -99,16 +99,31 @@ def _git(racine: Path, *args: str, check: bool = True) -> subprocess.CompletedPr
     )
 
 
+def _git_brut(racine: Path, *args: str) -> str:
+    """Sortie de git sans conversion des fins de ligne. `text=True` ferait d'un
+    retour chariot isolé un saut de ligne, et la suite, sans son `+`, sortirait du contrôle."""
+    return subprocess.run(
+        ["git", "-C", str(racine), *args], capture_output=True, check=True,
+    ).stdout.decode("utf-8", errors="replace")
+
+
 def lignes_ajoutees(diff: str, commit: str) -> list[Ligne]:
-    """Chaque ligne ajoutée d'un diff, numérotée dans le fichier d'arrivée,
-    plus le chemin de chaque fichier touché (un nom de fichier publie aussi)."""
+    """Chaque ligne ajoutée d'un diff, numérotée dans le fichier d'arrivée."""
     out: list[Ligne] = []
     fichier, numero = "?", 0
-    for ligne in diff.splitlines():
-        if ligne.startswith("+++ "):
+    # Un `+++ ` n'est un en-tête qu'avant le premier `@@` d'un fichier : après, c'est
+    # une ligne ajoutée qui commence par `++ `.
+    entete = True
+    # `\n` seul, comme git : `splitlines()` coupe aussi sur `\r`, `\f`, U+2028…
+    for ligne in diff.split("\n"):
+        if ligne.startswith("diff "):
+            entete = True
+        elif entete and ligne.startswith("+++ "):
             fichier = ligne[6:] if ligne.startswith("+++ b/") else ligne[4:]
-            out.append(Ligne(commit, f"{fichier} (chemin)", fichier))
+            # git ferme par une tabulation un chemin qui contient une espace.
+            fichier = fichier.rstrip("\t")
         elif ligne.startswith("@@"):
+            entete = False
             m = re.match(r"@@ -\d+(?:,\d+)? \+(\d+)", ligne)
             numero = int(m.group(1)) if m else 0
         elif ligne.startswith("+"):
@@ -119,14 +134,14 @@ def lignes_ajoutees(diff: str, commit: str) -> list[Ligne]:
     return out
 
 
-def etat_distant(racine: Path, remote: str, branche: str) -> tuple[str, str]:
+def etat_distant(racine: Path, remote: str, branche: str, sha: str = "HEAD") -> tuple[str, str]:
     """Ce que la réplique a sur `branche`, lu dans son annonce de réception :
     `git push --dry-run --porcelain` n'envoie rien et ne demande que le droit de
     pousser. Rend (drapeau, résumé) de la ligne de la référence : `*` branche
     absente, ` ` avance rapide (`ancien..nouveau`), `=` à jour, `!` refusée.
     Lève `PublicationRefusee` si le remote ne répond pas."""
     res = _git(racine, "push", "--dry-run", "--porcelain", remote,
-               f"HEAD:refs/heads/{branche}", check=False)
+               f"{sha}:refs/heads/{branche}", check=False)
     for ligne in res.stdout.splitlines():
         champs = ligne.split("\t")
         if len(champs) >= 3 and champs[1].endswith(f":refs/heads/{branche}") and champs[0]:
@@ -137,14 +152,14 @@ def etat_distant(racine: Path, remote: str, branche: str) -> tuple[str, str]:
     )
 
 
-def sortants(racine: Path, drapeau: str, resume: str) -> list[str]:
-    """Commits de HEAD que la réplique n'a pas, du plus ancien au plus récent."""
+def sortants(racine: Path, drapeau: str, resume: str, sha: str = "HEAD") -> list[str]:
+    """Commits de `sha` que la réplique n'a pas, du plus ancien au plus récent."""
     if drapeau == "=":
         return []
     if drapeau == "*":
-        plage = ["HEAD"]
+        plage = [sha]
     else:  # « ancien..nouveau » : l'ancien est connu ici, sinon l'avance rapide serait refusée
-        plage = [f"{resume.split('..')[0]}..HEAD"]
+        plage = [f"{resume.split('..')[0]}..{sha}"]
     return _git(racine, "rev-list", "--reverse", *plage).stdout.split()
 
 
@@ -155,8 +170,15 @@ def elements(racine: Path, commits: list[str]) -> list[Ligne]:
         entete = _git(racine, "log", "-1", "--format=%an <%ae>%n%cn <%ce>%n%B", sha).stdout
         out += [Ligne(court, "(auteur, message)", l) for l in entete.splitlines()]
         # `--root` : le premier commit d'une base se compare à l'arbre vide.
-        diff = _git(racine, "show", "--root", "--format=", "-p", "--no-color", "--no-ext-diff",
-                    "--no-renames", sha).stdout
+        commun = ("show", "--root", "--format=", "--no-color", "--no-ext-diff", "--no-renames")
+        # Les chemins à part : un fichier vide n'a pas d'en-tête `+++` dans le diff.
+        noms = _git_brut(racine, *commun, "--name-only", "-z", "--diff-filter=d", sha)
+        out += [Ligne(court, f"{c} (chemin)", c) for c in noms.split("\0") if c]
+        # `--text`, `--no-textconv` : un fichier que git tient pour binaire (un NUL,
+        # un attribut) publie son contenu comme un autre. `quotePath=false` : le
+        # rapport nomme un chemin accentué en clair.
+        diff = _git_brut(racine, "-c", "core.quotePath=false", *commun,
+                         "-p", "--text", "--no-textconv", sha)
         out += lignes_ajoutees(diff, court)
     return out
 
@@ -212,7 +234,12 @@ def publier(config: HubConfig, nom: str, *, dry_run: bool = False) -> Bilan:
     if not branche:
         raise PublicationRefusee(f"la base '{nom}' n'est sur aucune branche (HEAD détachée)")
 
-    drapeau, resume = etat_distant(racine, remote, branche)
+    # Sha figé : un commit concurrent ne doit pas partir sans avoir été contrôlé.
+    tete = _git(racine, "rev-parse", "--verify", "--quiet", "HEAD", check=False).stdout.strip()
+    if not tete:
+        raise PublicationRefusee(f"la base '{nom}' n'a encore aucun commit")
+
+    drapeau, resume = etat_distant(racine, remote, branche, tete)
     if drapeau not in "* =":
         raise PublicationRefusee(
             f"la réplique a sur '{branche}' des commits que la base n'a pas : "
@@ -222,7 +249,7 @@ def publier(config: HubConfig, nom: str, *, dry_run: bool = False) -> Bilan:
         )
 
     bilan = Bilan(base=nom, remote=remote, branche=branche,
-                  commits=sortants(racine, drapeau, resume))
+                  commits=sortants(racine, drapeau, resume, tete))
     if not bilan.commits:
         return bilan
 
@@ -246,7 +273,7 @@ def publier(config: HubConfig, nom: str, *, dry_run: bool = False) -> Bilan:
         return bilan
 
     pousse = _git(racine, "push", "--quiet", remote,
-                  f"HEAD:refs/heads/{branche}", check=False)
+                  f"{tete}:refs/heads/{branche}", check=False)
     if pousse.returncode != 0:
         raise PublicationRefusee(
             f"git push vers '{remote}' refusé.",

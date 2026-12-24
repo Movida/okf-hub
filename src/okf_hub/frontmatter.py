@@ -58,6 +58,7 @@ from ruamel.yaml.scalarstring import DoubleQuotedScalarString, SingleQuotedScala
 
 from .errors import INVALID_INPUT, ToolError
 from .mdutil import FM_DELIM, parse_document
+from .textutil import YAML_ILLISIBLE
 
 MAX_BYTES = 64 * 1024
 """Taille du frontmatter d'origine au-delà de laquelle on refuse de fusionner.
@@ -179,7 +180,7 @@ def _charger_pyyaml(bloc: str) -> dict:
     _inspecter(bloc)
     try:
         data = yaml.safe_load(bloc)
-    except yaml.YAMLError as exc:
+    except YAML_ILLISIBLE as exc:
         raise _refus(f"frontmatter illisible : {_une_ligne(exc)}") from exc
     if not isinstance(data, dict):
         raise _refus("le frontmatter n'est pas un mapping")
@@ -343,7 +344,7 @@ def _chaine(valeur: str, flow: bool = False):
         return SingleQuotedScalarString(valeur)
     try:
         relu = yaml.safe_load(valeur)
-    except yaml.YAMLError:
+    except YAML_ILLISIBLE:
         relu = None
     if type(relu) is str and relu == valeur:
         return valeur
@@ -574,7 +575,7 @@ def _verifier_semantique(bloc: str, attendu: dict) -> None:
     """Relit le résultat avec le parseur du hub et le compare valeur par valeur."""
     try:
         relu = yaml.safe_load(bloc)
-    except yaml.YAMLError as exc:
+    except YAML_ILLISIBLE as exc:
         raise _refus(f"le frontmatter réémis n'est plus lisible : {_une_ligne(exc)}") from exc
     if not isinstance(relu, dict):
         raise _refus("le frontmatter réémis n'est plus un mapping")

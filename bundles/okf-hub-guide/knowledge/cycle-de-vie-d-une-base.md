@@ -164,9 +164,10 @@ réception ni la commande n'existent encore.**
 ## 6. Retirer
 
 `okf-hub catalog retire <nom>` : vérifie qu'aucune proposition n'est en attente
-dans `proposals/pending/`, et — si la base a un remote — que sa branche amont
-suivie n'est pas en retard sur `HEAD` (vérification locale, sans nouvel accès
-réseau), puis supprime le répertoire du bundle sous `bases/`. `--force` passe
+dans `proposals/pending/`, qu'aucun travail n'y est non commité (fichier modifié
+ou non suivi, `git stash`), et — si la base a un remote — que tous les commits de
+ses branches locales y sont (vérification locale, sans nouvel accès réseau), puis
+supprime le répertoire du bundle sous `bases/`. `--force` passe
 outre ces garde-fous ; `--forget` oublie en plus l'entrée du catalogue. Rien
 d'autre que la suppression manuelle qu'il automatise : rien n'est perdu tant
 que le dépôt existe ailleurs, et **une base se lit sans le hub** — c'est un

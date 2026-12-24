@@ -51,7 +51,8 @@ uv run okf-hub setup
    `.devcontainer/deploy-keys.sh` (idempotent : relancer `okf-hub setup`
    après avoir enregistré une clé sur GitHub la valide).
 3. **Client MCP** — enregistre `okf-hub` auprès de Claude Code (`claude mcp
-   add`) si la commande `claude` est dans le PATH, et met à jour la config de
+   add`) si la commande `claude` est dans le PATH, signale une entrée restée sur
+   un autre clone (que `add` ne remplace pas), et met à jour la config de
    Claude Desktop si elle est détectée sur la machine.
 4. **Bases livrées** — installe ce qui manque dans `bases/` (déjà fait
    automatiquement au premier démarrage du serveur ; utile ici pour une
@@ -534,11 +535,13 @@ uv run okf-hub catalog retire <nom>            # garde-fous, puis suppression
 uv run okf-hub catalog retire <nom> --forget   # + oublie l'entrée du catalogue
 ```
 
-Deux garde-fous, jamais bloquants avec `--force` : aucune proposition ne doit
-dormir dans `proposals/pending/` de la base, et — si elle a un remote — sa
-branche amont suivie ne doit pas être en retard sur `HEAD` (vérification
-**locale uniquement**, sans nouvel accès réseau ; un dépôt purement local n'est
-jamais concerné). La suppression elle-même reste ce qu'elle a toujours été : le
+Trois garde-fous, jamais bloquants avec `--force` : aucune proposition ne doit
+dormir dans `proposals/pending/` de la base ; aucun travail ne doit y être non
+commité (fichier modifié ou non suivi, `git stash`) ; et — si elle a un remote —
+tous les commits de ses branches locales doivent y être (vérification **locale
+uniquement**, sans nouvel accès réseau ; les commits d'un dépôt purement local
+ne sont jamais concernés). Si git ne peut pas répondre, le retrait est refusé
+aussi. La suppression elle-même reste ce qu'elle a toujours été : le
 répertoire du bundle sous `bases/`, jamais l'entrée du catalogue (séparée,
 `--forget` pour l'oublier aussi) ni le dépôt distant. Rien n'est perdu tant que
 le dépôt existe ailleurs — un bundle est un dépôt git autonome. Le retrait est

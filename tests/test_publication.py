@@ -112,6 +112,69 @@ def test_un_message_ou_un_chemin_compte_aussi(poste):
     assert _distant(replique) == ""
 
 
+@pytest.mark.parametrize("rel", ["vide.ferme-kb", "é ferme-kb.md", "un\tferme-kb.md"])
+def test_un_chemin_compte_meme_sans_entete_de_diff(poste, rel):
+    config, base, replique = poste
+    _commit(base, rel, "")
+    with pytest.raises(PublicationRefusee) as exc:
+        publier(config, "base-ouverte")
+    assert exc.value.details == [
+        f"{git(base.root, 'rev-parse', 'HEAD')[:12]} knowledge/{rel} (chemin) : terme privé « ferme-kb »"
+    ]
+    assert _distant(replique) == ""
+
+
+@pytest.mark.parametrize("contenu", [
+    b"\x00\x01 MONORG",                       # git le tient pour binaire
+    b"\xff\xfe octets invalides \x00 MONORG",
+    b"avant\rMONORG\r\n",                     # un retour chariot isolé
+    "avant\u2028MONORG\n".encode(),           # un séparateur que `splitlines` coupe
+    b"avant\x0cMONORG\n",
+    b"++ MONORG\n",                            # `+++ MONORG` dans le diff
+])
+def test_aucun_contenu_n_echappe_a_la_garde(poste, contenu):
+    config, base, replique = poste
+    (base.root / "knowledge" / "piece.bin").write_bytes(contenu)
+    _commit(base, "a.md", "# A\n")
+    with pytest.raises(PublicationRefusee) as exc:
+        publier(config, "base-ouverte")
+    assert any("knowledge/piece.bin:1 " in d for d in exc.value.details)
+    assert _distant(replique) == ""
+
+
+def test_un_attribut_git_ne_cache_pas_un_contenu(poste):
+    config, base, _ = poste
+    (base.root / ".gitattributes").write_text("*.md binary\n", encoding="utf-8")
+    _commit(base, "a.md", "# MONORG\n")
+    with pytest.raises(PublicationRefusee):
+        publier(config, "base-ouverte")
+
+
+def test_une_image_ne_bloque_pas_la_publication(poste):
+    config, base, _ = poste
+    (base.root / "knowledge" / "image.png").write_bytes(bytes(range(256)) * 64)
+    _commit(base, "a.md", "# A\n")
+    assert publier(config, "base-ouverte").pousse
+
+
+def test_un_commit_de_fusion_est_lu(poste):
+    """Ce que seule la fusion introduit n'est dans aucun de ses parents."""
+    config, base, _ = poste
+    publier(config, "base-ouverte")
+    git(base.root, "checkout", "-q", "-b", "autre")
+    _commit(base, "b.md", "# B\n")
+    git(base.root, "checkout", "-q", "main")
+    _commit(base, "c.md", "# C\n")
+    git(base.root, "merge", "-q", "--no-commit", "--no-ff", "autre")
+    (base.root / "knowledge" / "ferme-kb.md").write_text("MONORG\n", encoding="utf-8")
+    git(base.root, "add", "-A")
+    git(base.root, "commit", "-q", "-m", "fusion")
+    with pytest.raises(PublicationRefusee) as exc:
+        publier(config, "base-ouverte")
+    assert any("(chemin)" in d for d in exc.value.details)
+    assert any("MONORG" in d for d in exc.value.details)
+
+
 @pytest.mark.parametrize("ligne", [
     f"jeton : {JETON_GITHUB}",
     CLE_PRIVEE,
@@ -227,6 +290,5 @@ def test_numerotation_des_lignes_ajoutees():
     )
     lignes = publication.lignes_ajoutees(diff, "abc")
     assert [(l.ou, l.texte) for l in lignes] == [
-        ("a.md (chemin)", "a.md"), ("a.md:2", "nouvelle"), ("a.md:3", "autre"),
-        ("a.md:11", "loin"),
+        ("a.md:2", "nouvelle"), ("a.md:3", "autre"), ("a.md:11", "loin"),
     ]

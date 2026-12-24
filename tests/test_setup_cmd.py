@@ -157,15 +157,62 @@ def test_claude_code_detecte_est_enregistre(tmp_path):
     assert appel[-2:] == ["--hub-root", str(tmp_path)]
 
 
-def test_claude_code_deja_enregistre_n_est_pas_un_echec(tmp_path):
-    runner = FauxRunner()
-    runner.pour("/usr/bin/claude", _cp(1, stderr="MCP server okf-hub already exists"))
-    resultats = setup_cmd.configure_mcp_clients(
-        tmp_path, runner=runner, which=lambda n: "/usr/bin/claude" if n == "claude" else None,
-        home=tmp_path,
+def _get_stdio(python: str, hub_root: Path | str) -> str:
+    """Sortie réelle de `claude mcp get` (Claude Code 2.1.358), entrée stdio."""
+    return (
+        "okf-hub:\n"
+        "  Scope: Local config (private to you in this project)\n"
+        "  Status: × Failed to connect\n"
+        "  Issue: ENOENT: no such file or directory, posix_spawn '[redacted]/bin/python'\n"
+        "  Type: stdio\n"
+        f"  Command: {python}\n"
+        f"  Args: -m okf_hub --hub-root {hub_root}\n"
+        "\n"
+        "To remove this server, run: claude mcp remove okf-hub -s local\n"
     )
-    claude_code = next(r for r in resultats if "Claude Code" in r.name)
-    assert claude_code.status == "ok"
+
+
+GET_HTTP = (
+    "okf-hub:\n  Scope: Local config (private to you in this project)\n"
+    "  Status: ✓ Connected\n  Type: http\n  URL: http://127.0.0.1:8079/mcp\n"
+)
+
+
+def _deja_enregistre(hub_root: Path, get: subprocess.CompletedProcess) -> setup_cmd.StepResult:
+    runner = FauxRunner()
+    runner.pour("/usr/bin/claude mcp add", _cp(1, stderr="MCP server okf-hub already exists in local config"))
+    runner.pour("/usr/bin/claude mcp get", get)
+    resultats = setup_cmd.configure_mcp_clients(
+        hub_root, runner=runner, which=lambda n: "/usr/bin/claude" if n == "claude" else None,
+        home=hub_root,
+    )
+    return next(r for r in resultats if "Claude Code" in r.name)
+
+
+def test_claude_code_deja_enregistre_n_est_pas_un_echec(tmp_path):
+    hub_root = tmp_path / "un hub"
+    hub_root.mkdir()
+    sortie = _get_stdio(setup_cmd.hub_python(hub_root), hub_root)
+    assert _deja_enregistre(hub_root, _cp(0, stdout=sortie)).status == "ok"
+
+
+@pytest.mark.parametrize("quoi", ["python", "hub"])
+def test_claude_code_enregistre_pour_un_autre_clone_est_un_echec(tmp_path, quoi):
+    python = "/ancien/.venv/bin/python" if quoi == "python" else setup_cmd.hub_python(tmp_path)
+    racine = "/ancien" if quoi == "hub" else tmp_path
+    resultat = _deja_enregistre(tmp_path, _cp(0, stdout=_get_stdio(python, racine)))
+    assert resultat.status == "fail"
+    assert "/ancien" in resultat.detail and "claude mcp remove okf-hub" in resultat.detail
+
+
+@pytest.mark.parametrize("get", [
+    _cp(1, stderr="boum"), _cp(0, stdout="{}"), _cp(0, stdout=GET_HTTP),
+])
+def test_claude_code_entree_non_verifiable_n_est_pas_un_echec(tmp_path, get):
+    resultat = _deja_enregistre(tmp_path, get)
+    assert resultat.status == "skip"
+    assert "claude mcp get okf-hub" in resultat.detail
+    assert "claude mcp remove" not in resultat.detail
 
 
 def test_claude_desktop_absent_est_sans_objet(tmp_path):

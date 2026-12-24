@@ -22,9 +22,9 @@ seulement le besoin de connaître ou taper l'URL exacte, rien de plus.
 
 **Le retrait d'une base** n'était, avant ce module, qu'un paragraphe de prose
 dans `okf-hub-guide` (§5 : « supprimer le répertoire, puis laisser la
-découverte constater »), jamais outillé. `retire` ajoute deux garde-fous
-avant cette même suppression — propositions en attente, confirmation
-best-effort que le dépôt a été poussé — sans inventer de nouveau mécanisme.
+découverte constater »), jamais outillé. `retire` ajoute trois garde-fous
+avant cette même suppression — propositions en attente, travail non commité,
+confirmation best-effort que le dépôt a été poussé — sans inventer de nouveau mécanisme.
 """
 
 from __future__ import annotations
@@ -38,7 +38,9 @@ import yaml
 
 from . import hublog
 from .config import HubConfig
+from .locking import LOCK_FILENAME
 from .manifest import DESCRIPTION_MAX, NAME_PATTERN, TITLE_MAX
+from .textutil import YAML_ILLISIBLE
 
 CATALOG_RELATIVE_PATH = ("bundles", "upstreams.yaml")
 
@@ -84,7 +86,7 @@ def load(hub_root: Path) -> dict[str, CatalogEntry]:
         return {}
     try:
         charge = yaml.safe_load(chemin.read_text(encoding="utf-8"))
-    except (OSError, yaml.YAMLError) as exc:
+    except (OSError, *YAML_ILLISIBLE) as exc:
         hublog.warning(f"{chemin} illisible, catalogue ignoré : {exc}")
         return {}
     if not isinstance(charge, dict):
@@ -210,12 +212,19 @@ def import_entry(
     if cible.exists():
         raise CatalogError(f"'{cible}' existe déjà")
     config.bases_dir.mkdir(parents=True, exist_ok=True)
-    subprocess.run(
-        ["git", "clone", "--quiet", "--", entree.url, str(cible)],
-        capture_output=True,
-        check=True,
-        timeout=GIT_TIMEOUT_S,
-    )
+    try:
+        subprocess.run(
+            ["git", "clone", "--quiet", "--", entree.url, str(cible)],
+            capture_output=True,
+            check=True,
+            timeout=GIT_TIMEOUT_S,
+        )
+    except subprocess.TimeoutExpired as exc:
+        # git tué par SIGKILL ne nettoie pas : la base partielle bloquerait la relance.
+        shutil.rmtree(cible, ignore_errors=True)
+        raise CatalogError(
+            f"clone de '{name}' interrompu : délai de {GIT_TIMEOUT_S} s dépassé"
+        ) from exc
     return cible
 
 
@@ -229,16 +238,34 @@ def _pending_proposals(base_root: Path) -> list[Path]:
     return sorted(p for p in pending.iterdir() if p.is_file() and p.suffix == ".md")
 
 
-def _remotes(base_root: Path) -> list[str]:
-    result = subprocess.run(
-        ["git", "-C", str(base_root), "remote"],
-        capture_output=True,
-        text=True,
-        timeout=GIT_TIMEOUT_S,
-    )
-    if result.returncode != 0:
-        return []
-    return [ligne for ligne in result.stdout.splitlines() if ligne.strip()]
+class _GitIllisible(Exception):
+    """git n'a pas répondu : l'état du dépôt n'est pas connu, donc pas « rien à perdre »."""
+
+
+def _git(base_root: Path, *args: str) -> str | None:
+    """Sortie d'une commande git de lecture, `None` si elle échoue."""
+    try:
+        result = subprocess.run(
+            # `--no-optional-locks` : un `git status` n'écrit pas l'index d'une
+            # base où une autre instance travaille peut-être.
+            ["git", "--no-optional-locks", "-C", str(base_root), *args],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=GIT_TIMEOUT_S,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return result.stdout if result.returncode == 0 else None
+
+
+def _git_sur(base_root: Path, *args: str) -> str:
+    """Comme `_git`, pour une commande dont l'échec ne doit pas passer pour un vide."""
+    sortie = _git(base_root, *args)
+    if sortie is None:
+        raise _GitIllisible(f"`git {args[0]}` a échoué")
+    return sortie
 
 
 def _push_status(base_root: Path) -> tuple[str, int]:
@@ -252,31 +279,67 @@ def _push_status(base_root: Path) -> tuple[str, int]:
     - `"en-avance"` (avec le compte) : des commits locaux ne sont pas sur
       l'amont suivi.
     - `"a-jour"` : rien de local en avance sur l'amont suivi.
+
+    Lève `_GitIllisible` si les remotes ne peuvent pas être lus.
     """
-    if not _remotes(base_root):
+    if not _git_sur(base_root, "remote").strip():
         return ("aucun-remote", 0)
-    amont = subprocess.run(
-        ["git", "-C", str(base_root), "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"],
-        capture_output=True,
-        text=True,
-        timeout=GIT_TIMEOUT_S,
-    )
-    if amont.returncode != 0:
+    amont = _git(base_root, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
+    if amont is None:
         return ("sans-suivi", 0)
-    upstream = amont.stdout.strip()
-    compte = subprocess.run(
-        ["git", "-C", str(base_root), "rev-list", "--count", f"{upstream}..HEAD"],
-        capture_output=True,
-        text=True,
-        timeout=GIT_TIMEOUT_S,
-    )
-    if compte.returncode != 0:
+    compte = _git(base_root, "rev-list", "--count", f"{amont.strip()}..HEAD")
+    if compte is None:
         return ("sans-suivi", 0)
-    try:
-        n = int(compte.stdout.strip())
-    except ValueError:
-        return ("sans-suivi", 0)
+    n = int(compte)
     return ("en-avance", n) if n > 0 else ("a-jour", 0)
+
+
+def _travail_local(base_root: Path) -> list[str]:
+    """Ce que la suppression du répertoire ferait perdre, en raisons de refus.
+
+    Un état que git ne sait pas rendre est lui-même une raison : le prendre pour
+    « rien à perdre » causerait la perte que ce contrôle empêche. Les fichiers
+    ignorés par git ne comptent pas.
+    """
+    # Sans `.git`, `git -C` remonterait au dépôt englobant — le clone du hub —
+    # et répondrait pour lui.
+    if not (base_root / ".git").exists():
+        return ["ce n'est pas un dépôt git : rien de son contenu n'est commité"]
+
+    raisons: list[str] = []
+    try:
+        # Les propositions en attente ont leur propre raison, quel que soit leur
+        # état git : elles ne se comptent pas deux fois.
+        modifies = _git_sur(
+            base_root, "status", "--porcelain", "--untracked-files=all", "--no-renames",
+            "--", ".", ":(exclude)proposals/pending/*.md", f":(exclude){LOCK_FILENAME}",
+        ).splitlines()
+        if modifies:
+            raisons.append(f"{len(modifies)} fichier(s) modifié(s) ou ajouté(s), non commité(s)")
+        remises = _git_sur(base_root, "stash", "list").splitlines()
+        if remises:
+            raisons.append(f"{len(remises)} remise(s) de côté (`git stash`)")
+
+        statut, n = _push_status(base_root)
+        if statut == "en-avance":
+            raisons.append(f"{n} commit(s) local(aux) non poussé(s) vers l'amont suivi")
+        elif statut == "sans-suivi":
+            raisons.append(
+                "un remote est configuré mais aucune branche amont n'est suivie — "
+                "impossible de confirmer que le dépôt a été poussé"
+            )
+        if statut in ("en-avance", "a-jour"):
+            # Exclure HEAD : ses commits sont déjà comptés ci-dessus.
+            ailleurs = int(_git_sur(
+                base_root, "rev-list", "--count", "--branches", "--not", "--remotes", "HEAD"
+            ))
+            if ailleurs:
+                raisons.append(
+                    f"{ailleurs} commit(s) d'autres branches locales, sur aucun remote"
+                )
+    except _GitIllisible as exc:
+        raisons.append(f"état git impossible à vérifier ({exc})")
+    return raisons
 
 
 def retire(config: HubConfig, name: str, *, force: bool = False) -> RetireReport:
@@ -284,17 +347,27 @@ def retire(config: HubConfig, name: str, *, force: bool = False) -> RetireReport
 
     Avant cette fonction, retirer une base n'était qu'une suppression manuelle
     de répertoire (documentée en prose dans `okf-hub-guide` § 5, jamais
-    outillée). Deux garde-fous, jamais bloquants avec `force=True` :
+    outillée). Trois garde-fous, jamais bloquants avec `force=True` :
 
     - aucune proposition ne doit dormir dans `proposals/pending/` — la revue
       passe avant le retrait ;
-    - si le dépôt a un remote configuré, sa branche amont suivie ne doit pas
-      être en retard sur `HEAD` (vérification **locale uniquement**, aucun
-      nouvel accès réseau — un dépôt purement local n'est jamais concerné).
+    - aucun travail non commité : fichier modifié ou non suivi, `git stash`, ou
+      répertoire qui n'est pas un dépôt ;
+    - si le dépôt a un remote configuré, tout commit de ses branches locales doit
+      y être (vérification **locale uniquement**, aucun nouvel accès réseau — les
+      commits d'un dépôt purement local ne sont jamais concernés).
+
+    Si git ne peut pas répondre, le retrait est refusé : l'absence de réponse
+    n'est pas une absence de travail.
 
     La suppression elle-même reste ce qu'elle a toujours été : le répertoire du
     bundle sous `bases/`. Rien n'est perdu tant que le dépôt existe ailleurs.
     """
+    # "", ".", ".." ou un chemin viseraient autre chose qu'une base, que rmtree
+    # effacerait ; un nom en « . » n'est jamais une base (§ 4.2), et `.copies`
+    # porte celles d'une réplique.
+    if not name or name.startswith(".") or Path(name).name != name:
+        raise CatalogError(f"nom de base invalide '{name}'")
     cible = config.bases_dir / name
     if not cible.is_dir():
         raise CatalogError(f"'{name}' n'est pas déployée dans {config.bases_dir}")
@@ -308,14 +381,7 @@ def retire(config: HubConfig, name: str, *, force: bool = False) -> RetireReport
             f"la revue passe avant le retrait"
         )
 
-    statut, n = _push_status(cible)
-    if statut == "en-avance":
-        raisons.append(f"{n} commit(s) local(aux) non poussé(s) vers l'amont suivi")
-    elif statut == "sans-suivi":
-        raisons.append(
-            "un remote est configuré mais aucune branche amont n'est suivie — "
-            "impossible de confirmer que le dépôt a été poussé"
-        )
+    raisons += _travail_local(cible)
 
     if raisons and not force:
         return RetireReport(removed=False, blocked_reasons=raisons)

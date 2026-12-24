@@ -14,6 +14,8 @@ from dataclasses import dataclass
 
 import yaml
 
+from .textutil import YAML_ILLISIBLE
+
 FM_DELIM = "---"
 
 #: Libellé de ce qui précède tout heading : section d'un extrait de kb_search
@@ -69,7 +71,7 @@ def parse_document(text: str, loader: type | None = None) -> Document:
             body = "\n".join(lines[i + 1 :])
             try:
                 data = yaml.safe_load(inner) if loader is None else yaml.load(inner, Loader=loader)
-            except yaml.YAMLError:
+            except YAML_ILLISIBLE:
                 data = None
             if not isinstance(data, dict):
                 data = None
@@ -108,7 +110,8 @@ def lines_outside_fences(text: str) -> Iterator[tuple[int, str]]:
     fence: str | None = None
     for idx, line in enumerate(text.split("\n")):
         m_fence = _FENCE.match(line)
-        if m_fence:
+        # CommonMark : un backtick après une clôture ``` en fait du code en ligne, pas un bloc.
+        if m_fence and not (m_fence.group("fence")[0] == "`" and "`" in m_fence.group("info")):
             marker = m_fence.group("fence")
             if fence is None:
                 fence = marker[0] * 3

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import yaml
 
-from .textutil import normalize_inline
+from .textutil import YAML_ILLISIBLE, normalize_inline
 
 MANIFEST_FILENAME = "okf-bundle.yaml"
 SUPPORTED_BUNDLE_SPEC = "0.1"
@@ -63,12 +63,12 @@ def load_manifest(bundle_root: Path) -> Manifest:
     path = bundle_root / MANIFEST_FILENAME
     try:
         raw_text = path.read_text(encoding="utf-8")
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         raise ManifestError(f"{MANIFEST_FILENAME} illisible : {exc}") from exc
 
     try:
         data = yaml.safe_load(raw_text)
-    except yaml.YAMLError as exc:
+    except YAML_ILLISIBLE as exc:
         raise ManifestError(f"{MANIFEST_FILENAME} non parseable : {exc}") from exc
     if not isinstance(data, dict):
         raise ManifestError(f"{MANIFEST_FILENAME} : la racine doit être une correspondance YAML")

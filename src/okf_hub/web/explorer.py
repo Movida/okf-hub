@@ -355,8 +355,8 @@ def _repartition(r: Requete, items, noms: list[str], adresses: _Adresses) -> lis
         (v, n, adresses.avec("type", v) if v != SANS_TYPE else None) for v, n in types.most_common(30)]})
     facettes: dict[str, Counter] = defaultdict(Counter)
     separateurs: dict[str, str] = {}
+    # Clé (champ, valeur) : chaque base peut nommer autrement son champ de provenance.
     provenances: Counter = Counter()
-    champ_provenance = None
     for nom, t in items:
         profil = r.lecteur.modele(nom).profil
         for tag in t.doc.tags:
@@ -366,15 +366,14 @@ def _repartition(r: Requete, items, noms: list[str], adresses: _Adresses) -> lis
                 separateurs[f[0]] = profil.separateur or ":"
         champ = profil.champ_du_role("provenance")
         if champ is not None and t.doc.frontmatter.get(champ.nom) is not None:
-            champ_provenance = champ.nom
-            provenances[str(t.doc.frontmatter.get(champ.nom))] += 1
+            provenances[champ.nom, str(t.doc.frontmatter.get(champ.nom))] += 1
     for nom_facette, compte in sorted(facettes.items()):
         sep = separateurs[nom_facette]
         groupes.append({"titre": nom_facette, "valeurs": [
             (v, n, adresses.avec("tag", f"{nom_facette}{sep}{v}", multiple=True)) for v, n in compte.most_common(30)]})
     if provenances:
         groupes.append({"titre": "Provenance", "valeurs": [
-            (v, n, adresses.avec("champ", f"{champ_provenance}={v}", multiple=True)) for v, n in provenances.most_common()]})
+            (v, n, adresses.avec("champ", f"{champ}={v}", multiple=True)) for (champ, v), n in provenances.most_common()]})
     if len(noms) == 1:
         dossiers = Counter(t.doc.chemin.split("/")[0] if "/" in t.doc.chemin else "(racine)" for _, t in items)
         groupes.append({"titre": "Dossier", "valeurs": [

@@ -23,6 +23,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -217,10 +219,10 @@ def configure_mcp_clients(
 
 
 def _register_claude_code(claude_bin: str, hub_root: Path, python: str, *, runner: Runner) -> StepResult:
+    args = ["-m", "okf_hub", "--hub-root", str(hub_root)]
     try:
         proc = runner(
-            [claude_bin, "mcp", "add", "okf-hub", "--",
-             python, "-m", "okf_hub", "--hub-root", str(hub_root)],
+            [claude_bin, "mcp", "add", "okf-hub", "--", python, *args],
             capture_output=True, text=True, timeout=30,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
@@ -230,8 +232,43 @@ def _register_claude_code(claude_bin: str, hub_root: Path, python: str, *, runne
     if proc.returncode == 0:
         return StepResult("client MCP — Claude Code", "ok", sortie or "enregistré (claude mcp add)")
     if "already exists" in sortie.lower() or "existe déjà" in sortie.lower():
-        return StepResult("client MCP — Claude Code", "ok", "déjà enregistré")
+        return _verifier_entree_claude_code(claude_bin, python, args, runner=runner)
     return StepResult("client MCP — Claude Code", "fail", sortie or f"code {proc.returncode}")
+
+
+def _verifier_entree_claude_code(
+    claude_bin: str, python: str, args: list[str], *, runner: Runner
+) -> StepResult:
+    """`claude mcp add` ne remplace pas une entrée : après un déplacement du clone,
+    Claude Code lance toujours l'ancienne commande. On relit donc ce qu'il a.
+
+    Seule une entrée lue et différente est un échec. `claude mcp get` n'a pas de
+    sortie structurée : illisible, en échec, ou décrivant une instance HTTP, elle
+    laisse l'entrée non vérifiée, ce qui n'est pas une erreur d'installation.
+    """
+    nom = "client MCP — Claude Code"
+    try:
+        proc = runner(
+            [claude_bin, "mcp", "get", "okf-hub"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
+        )
+        sortie = (proc.stdout or "") if proc.returncode == 0 else ""
+    except (OSError, subprocess.TimeoutExpired):
+        sortie = ""
+    lus = dict(re.findall(r"^\s*(Command|Args):[ \t]*(.*?)\s*$", sortie, re.MULTILINE))
+    if lus.keys() != {"Command", "Args"}:
+        return StepResult(
+            nom, "skip",
+            "déjà enregistré, commande non vérifiée — la comparer à "
+            f"« {shlex.join([python, *args])} » avec `claude mcp get okf-hub`",
+        )
+    if (lus["Command"], lus["Args"]) == (python, " ".join(args)):
+        return StepResult(nom, "ok", "déjà enregistré")
+    return StepResult(
+        nom, "fail",
+        f"déjà enregistré avec une autre commande : {lus['Command']} {lus['Args']} — "
+        "`claude mcp remove okf-hub`, puis relancer `okf-hub setup`",
+    )
 
 
 def _claude_desktop_config_path(home: Path) -> Path:
@@ -257,7 +294,12 @@ def _write_claude_desktop_entry(path: Path, python: str, hub_root: Path) -> None
         "args": ["-m", "okf_hub", "--hub-root", str(hub_root)],
     }
     tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(charge, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    # La config peut porter des jetons : jamais plus lisible que l'original, même le temporaire.
+    tmp.unlink(missing_ok=True)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as flux:
+        flux.write(json.dumps(charge, indent=2, ensure_ascii=False) + "\n")
+    tmp.chmod(path.stat().st_mode & 0o777)
     tmp.replace(path)
 
 
