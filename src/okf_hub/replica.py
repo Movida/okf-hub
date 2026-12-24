@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import datetime as dt
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -151,8 +152,9 @@ def recevoir(config: HubConfig, nom: str, source: Path, *, garder: int = 2) -> P
 def _elaguer(copies: Path, nom: str, garder: int) -> None:
     """Supprime les copies au-delà des `garder` plus récentes : la courante, et
     la précédente pour une lecture qui finirait dessus."""
-    miennes = sorted(p for p in copies.iterdir() if p.is_dir() and p.name.startswith(f"{nom}-")
-                     and p.name[len(nom) + 1:][:1].isdigit())
+    # Nom exact suivi de l'horodatage : `projet-2-…` n'est pas une copie de `projet`.
+    motif = re.compile(re.escape(nom) + r"-\d{8}T\d{12}Z")
+    miennes = sorted(p for p in copies.iterdir() if p.is_dir() and motif.fullmatch(p.name))
     for vieille in miennes[:-garder]:
         shutil.rmtree(vieille, ignore_errors=True)
         hublog.info(f"réplique : ancienne copie supprimée — {vieille.name}")
