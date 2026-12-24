@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 import yaml
 
 from ..mdutil import extract_section, lines_outside_fences
+from ..textutil import YAML_ILLISIBLE
 from .profil import BlocDonnees
 
 _SEPARATEUR = re.compile(r"^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$")
@@ -115,7 +116,7 @@ def _yaml(corps: str, avertissements: list[str], titre: str) -> list[dict] | Non
             return None
     try:
         donnees = yaml.safe_load("\n".join(contenu))
-    except yaml.YAMLError:
+    except YAML_ILLISIBLE:
         avertissements.append(f"« {titre} » : bloc yaml illisible")
         return None
     if not isinstance(donnees, list) or not all(isinstance(x, dict) for x in donnees):

@@ -40,6 +40,7 @@ from . import hublog
 from .config import HubConfig
 from .locking import LOCK_FILENAME
 from .manifest import DESCRIPTION_MAX, NAME_PATTERN, TITLE_MAX
+from .textutil import YAML_ILLISIBLE
 
 CATALOG_RELATIVE_PATH = ("bundles", "upstreams.yaml")
 
@@ -85,7 +86,7 @@ def load(hub_root: Path) -> dict[str, CatalogEntry]:
         return {}
     try:
         charge = yaml.safe_load(chemin.read_text(encoding="utf-8"))
-    except (OSError, yaml.YAMLError) as exc:
+    except (OSError, *YAML_ILLISIBLE) as exc:
         hublog.warning(f"{chemin} illisible, catalogue ignoré : {exc}")
         return {}
     if not isinstance(charge, dict):

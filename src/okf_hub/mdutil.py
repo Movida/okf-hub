@@ -14,6 +14,8 @@ from dataclasses import dataclass
 
 import yaml
 
+from .textutil import YAML_ILLISIBLE
+
 FM_DELIM = "---"
 
 #: Libellé de ce qui précède tout heading : section d'un extrait de kb_search
@@ -69,7 +71,7 @@ def parse_document(text: str, loader: type | None = None) -> Document:
             body = "\n".join(lines[i + 1 :])
             try:
                 data = yaml.safe_load(inner) if loader is None else yaml.load(inner, Loader=loader)
-            except yaml.YAMLError:
+            except YAML_ILLISIBLE:
                 data = None
             if not isinstance(data, dict):
                 data = None

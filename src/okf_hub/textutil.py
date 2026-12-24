@@ -9,6 +9,12 @@ from __future__ import annotations
 
 import re
 
+import yaml
+
+#: Ce que PyYAML lève sur un texte qu'il ne sait pas lire : `ValueError` en plus
+#: de ses propres erreurs, pour une date impossible (`2026-02-30`).
+YAML_ILLISIBLE = (yaml.YAMLError, ValueError)
+
 TOKEN_CAP = 4000
 CHARS_PER_TOKEN = 4
 CHAR_CAP = TOKEN_CAP * CHARS_PER_TOKEN

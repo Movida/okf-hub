@@ -44,6 +44,7 @@ from typing import Mapping
 import yaml
 
 from ..mdutil import normalize_heading
+from ..textutil import YAML_ILLISIBLE
 
 #: Rôles reconnus — liste fermée, tenue par la spec (§ 3.5). Une base n'en
 #: invente pas : elle en demande un par un retour d'usage.
@@ -176,7 +177,7 @@ def charger_profil(chemin: Path | None) -> Profil:
         brut = yaml.safe_load(chemin.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError) as exc:
         return Profil(avertissements=(f"profil illisible : {exc}",))
-    except yaml.YAMLError as exc:
+    except YAML_ILLISIBLE as exc:
         return Profil(avertissements=(f"profil non parseable : {exc}",))
     if brut is None:
         return PROFIL_VIDE
