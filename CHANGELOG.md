@@ -5,6 +5,32 @@ Le projet suit la version de la spécification qu'il implémente : `bundle-spec 
 
 ## [Non publié]
 
+### Corrigé — revue du code du 24/12
+
+- **`okf-hub catalog retire`** ne détruit plus un travail local sans le dire :
+  fichier modifié ou non suivi, `git stash`, commit resté sur une autre branche,
+  base sans dépôt git, état git illisible. `--force` passe outre. Il refuse aussi
+  un nom qui n'est pas celui d'une base (vide, `..`, `.copies`).
+- **`okf-hub catalog import`** : un clone hors délai ne laisse plus de base
+  partielle.
+- **`okf-hub publish`** : les gardes lisent aussi les chemins accentués ou de
+  fichiers vides, les fichiers binaires, et ce qui suit un séparateur de ligne
+  inhabituel ; seul ce qui a été contrôlé est poussé, même si un commit arrive
+  entre-temps.
+- **`okf-review resolve`** : un commit qui échoue défait ses écritures, et une
+  résolution jamais commitée n'est plus sautée comme déjà faite. `append` avec
+  `section` est refusé, au lieu d'ajouter en fin de fichier.
+- **`okf-ranger`** : une proposition ou une règle arrivée pendant la session n'est
+  plus notée comme examinée.
+- **`okf-hub setup`** signale une entrée Claude Code restée sur un autre clone, et
+  garde les permissions de la config de Claude Desktop.
+- **Réplique** : l'élagage d'une base ne touche plus aux copies d'une autre dont
+  le nom commence pareil.
+- **Lecture** : un lien symbolique de fichier ne fait plus entrer un document
+  extérieur au corpus ; une date impossible (`2026-02-30`) ne fait plus échouer
+  kb_search ni la découverte ; du code en ligne à triple accent grave n'ouvre
+  plus de bloc ; la facette Provenance filtre sur le champ de chaque base.
+
 ### Corrigé — okf-ranger ne rejoue plus une escalade inchangée
 
 - Une proposition laissée à l'humain restait au-dessus du seuil d'ancienneté :
