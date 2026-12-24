@@ -112,6 +112,15 @@ class Base:
                 full = here / fname
                 if self.is_excluded(full, is_dir=False):
                     continue
+                # Un lien de fichier n'est retenu que si sa cible reste dans le corpus (§ 5.3).
+                if full.is_symlink():
+                    cible = Path(os.path.realpath(full))
+                    if (
+                        corpus.resolve() not in cible.parents
+                        or self.is_excluded(cible, is_dir=False)
+                        or not cible.is_file()
+                    ):
+                        continue
                 docs.append(full)
         return docs
 
