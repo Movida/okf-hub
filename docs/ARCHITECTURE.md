@@ -238,7 +238,15 @@ review.apply_plan
        ├─ écriture des contenus calculés
        ├─ pour chaque résolution : frontmatter enrichi, fichier déplacé
        └─ gitops.commit_paths(tous les chemins, message + trailers)
+            └─ échec, HEAD inchangé : fichiers remis dans leur état d'avant
 ```
+
+Un commit qui échoue (disque plein, `index.lock` persistant) défait donc les
+écritures, et la même commande se relance
+(`test_un_commit_echoue_laisse_la_base_comme_avant`). Seul un processus tué
+entre les deux laisse des propositions déplacées sans commit : `_deja_resolu`
+compare à HEAD et refuse, au lieu de sauter le plan comme déjà fait
+(`test_une_resolution_jamais_commitee_n_est_pas_sautee`).
 
 La vérification d'existence précède toute écriture : un plan partiellement faux
 ne laisse pas le dépôt à moitié modifié

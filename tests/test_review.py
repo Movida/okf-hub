@@ -524,6 +524,73 @@ def test_un_plan_a_moitie_resolu_est_refuse(base, registry, tmp_path, capsys):
     assert git(base.root, "rev-parse", "HEAD").strip() == tete
 
 
+def _refus_du_commit(monkeypatch, exc):
+    def commit_paths(*args, **kwargs):
+        raise exc
+    monkeypatch.setattr(review.gitops, "commit_paths", commit_paths)
+
+
+def test_un_commit_echoue_laisse_la_base_comme_avant(base, registry, tmp_path, monkeypatch, capsys):
+    p1, p2 = depose(registry), depose(registry, concerns="autre sujet")
+    plan = tmp_path / "1.json"
+    plan.write_text(json.dumps({
+        "summary": "lot", "reviewed_by": "human:morva",
+        "resolutions": [{"id": p1, "resolution": "accepted", "integrated_into": ["sso.md"]},
+                        {"id": p2, "resolution": "rejected", "reason": "x"}],
+        "edits": [{"path": "sso.md", "append": "Ajout."}, {"path": "neuf/b.md", "content": "# B"}],
+    }), encoding="utf-8")
+    argv = ["--hub-root", str(registry.config.hub_root), "resolve", "ma-base", "--plan", str(plan)]
+
+    with monkeypatch.context() as m:
+        _refus_du_commit(m, review.gitops.GitError("disque plein"))
+        assert review.main(argv) == 4
+    assert "disque plein" in capsys.readouterr().err
+    assert git(base.root, "status", "--porcelain") == ""
+
+    # Relancée telle quelle, la commande résout pour de bon.
+    assert review.main(argv) == 0
+    assert "Résolution commitée" in capsys.readouterr().out
+    assert git(base.root, "status", "--porcelain") == ""
+    assert (base.corpus_dir / "sso.md").read_text(encoding="utf-8").count("Ajout.") == 1
+
+
+def test_un_echec_apres_le_commit_ne_defait_rien(base, registry, tmp_path, monkeypatch):
+    p1 = depose(registry)
+    vrai = review.gitops.commit_paths
+
+    def commite_puis_echoue(*args, **kwargs):
+        vrai(*args, **kwargs)
+        raise review.gitops.GitError("rev-parse a dépassé 60 s")
+
+    monkeypatch.setattr(review.gitops, "commit_paths", commite_puis_echoue)
+    assert review.main(["--hub-root", str(registry.config.hub_root), "resolve", "ma-base",
+                        "--plan", str(_plan(tmp_path, "1.json", p1, []))]) == 4
+    assert git(base.root, "status", "--porcelain") == ""
+    assert (base.root / "proposals" / "accepted" / f"{p1}.md").is_file()
+
+
+def test_une_resolution_jamais_commitee_n_est_pas_sautee(base, registry, tmp_path, monkeypatch, capsys):
+    """Un processus tué entre les écritures et le commit ne défait rien."""
+    p1 = depose(registry)
+    argv = ["--hub-root", str(registry.config.hub_root), "resolve", "ma-base",
+            "--plan", str(_plan(tmp_path, "1.json", p1, []))]
+    with monkeypatch.context() as m:
+        _refus_du_commit(m, review.gitops.GitError("tué"))
+        m.setattr(review, "_restaurer", lambda avant: None)
+        assert review.main(argv) == 4
+    capsys.readouterr()
+
+    assert review.main(argv) == 4
+    err = capsys.readouterr().err
+    assert "jamais commitée" in err and p1 in err
+
+    # Commitée à la main, elle compte comme résolue.
+    git(base.root, "add", "-A")
+    git(base.root, "commit", "-q", "-m", "à la main")
+    assert review.main(argv) == 0
+    assert "Déjà résolu, sauté" in capsys.readouterr().out
+
+
 def test_cli_inventory_et_context(base, registry, capsys):
     depose(registry)
     review.main(["--hub-root", str(registry.config.hub_root), "inventory", "ma-base"])
