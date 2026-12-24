@@ -99,16 +99,31 @@ def _git(racine: Path, *args: str, check: bool = True) -> subprocess.CompletedPr
     )
 
 
+def _git_brut(racine: Path, *args: str) -> str:
+    """Sortie de git sans conversion des fins de ligne. `text=True` ferait d'un
+    retour chariot isolé un saut de ligne, et la suite, sans son `+`, sortirait du contrôle."""
+    return subprocess.run(
+        ["git", "-C", str(racine), *args], capture_output=True, check=True,
+    ).stdout.decode("utf-8", errors="replace")
+
+
 def lignes_ajoutees(diff: str, commit: str) -> list[Ligne]:
-    """Chaque ligne ajoutée d'un diff, numérotée dans le fichier d'arrivée,
-    plus le chemin de chaque fichier touché (un nom de fichier publie aussi)."""
+    """Chaque ligne ajoutée d'un diff, numérotée dans le fichier d'arrivée."""
     out: list[Ligne] = []
     fichier, numero = "?", 0
-    for ligne in diff.splitlines():
-        if ligne.startswith("+++ "):
+    # Un `+++ ` n'est un en-tête qu'avant le premier `@@` d'un fichier : après, c'est
+    # une ligne ajoutée qui commence par `++ `.
+    entete = True
+    # `\n` seul, comme git : `splitlines()` coupe aussi sur `\r`, `\f`, U+2028…
+    for ligne in diff.split("\n"):
+        if ligne.startswith("diff "):
+            entete = True
+        elif entete and ligne.startswith("+++ "):
             fichier = ligne[6:] if ligne.startswith("+++ b/") else ligne[4:]
-            out.append(Ligne(commit, f"{fichier} (chemin)", fichier))
+            # git ferme par une tabulation un chemin qui contient une espace.
+            fichier = fichier.rstrip("\t")
         elif ligne.startswith("@@"):
+            entete = False
             m = re.match(r"@@ -\d+(?:,\d+)? \+(\d+)", ligne)
             numero = int(m.group(1)) if m else 0
         elif ligne.startswith("+"):
@@ -155,10 +170,15 @@ def elements(racine: Path, commits: list[str]) -> list[Ligne]:
         entete = _git(racine, "log", "-1", "--format=%an <%ae>%n%cn <%ce>%n%B", sha).stdout
         out += [Ligne(court, "(auteur, message)", l) for l in entete.splitlines()]
         # `--root` : le premier commit d'une base se compare à l'arbre vide.
-        # Sans `quotePath=false`, un chemin accentué sort échappé et échappe aux termes privés.
-        diff = _git(racine, "-c", "core.quotePath=false",
-                    "show", "--root", "--format=", "-p", "--no-color", "--no-ext-diff",
-                    "--no-renames", sha).stdout
+        commun = ("show", "--root", "--format=", "--no-color", "--no-ext-diff", "--no-renames")
+        # Les chemins à part : un fichier vide n'a pas d'en-tête `+++` dans le diff.
+        noms = _git_brut(racine, *commun, "--name-only", "-z", "--diff-filter=d", sha)
+        out += [Ligne(court, f"{c} (chemin)", c) for c in noms.split("\0") if c]
+        # `--text`, `--no-textconv` : un fichier que git tient pour binaire (un NUL,
+        # un attribut) publie son contenu comme un autre. `quotePath=false` : le
+        # rapport nomme un chemin accentué en clair.
+        diff = _git_brut(racine, "-c", "core.quotePath=false", *commun,
+                         "-p", "--text", "--no-textconv", sha)
         out += lignes_ajoutees(diff, court)
     return out
 
