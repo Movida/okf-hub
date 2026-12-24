@@ -295,6 +295,9 @@ def retire(config: HubConfig, name: str, *, force: bool = False) -> RetireReport
     La suppression elle-même reste ce qu'elle a toujours été : le répertoire du
     bundle sous `bases/`. Rien n'est perdu tant que le dépôt existe ailleurs.
     """
+    # "", ".", ".." ou un chemin viseraient autre chose qu'une base, que rmtree effacerait.
+    if name == ".." or not name or Path(name).name != name:
+        raise CatalogError(f"nom de base invalide '{name}'")
     cible = config.bases_dir / name
     if not cible.is_dir():
         raise CatalogError(f"'{name}' n'est pas déployée dans {config.bases_dir}")
