@@ -171,7 +171,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_retire.add_argument("nom")
     p_retire.add_argument(
-        "--force", action="store_true", help="Passe outre les garde-fous (propositions en attente, push non confirmé)."
+        "--force", action="store_true",
+        help="Passe outre les garde-fous (propositions en attente, travail non commité, push non confirmé).",
     )
     p_retire.add_argument(
         "--forget", action="store_true", help="Oublie aussi l'entrée du catalogue, si elle existe."

@@ -3,6 +3,12 @@
 Historique des changements du corpus, groupé par date (convention OKF § 9), le
 plus récent en premier. Le gestionnaire y ajoute une ligne à chaque intégration.
 
+## 2026-12-24
+
+* **Cycle de vie** : le retrait d'une base refuse aussi de perdre un travail non
+  commité (fichier modifié ou non suivi, `git stash`) ou un commit resté sur une
+  autre branche locale.
+
 ## 2026-12-23
 
 * **Guide en rév. 4.10** : instance servie en HTTP (mode local seulement), seuil

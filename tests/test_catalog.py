@@ -375,6 +375,104 @@ def test_retire_remote_a_jour_supprime(hub, base_deployee, tmp_path):
     assert not base_deployee.exists()
 
 
+@pytest.fixture
+def base_poussee(base_deployee, tmp_path) -> Path:
+    """La même base, entièrement poussée vers un amont suivi."""
+    amont = tmp_path / "amont.git"
+    amont.mkdir()
+    git(amont, "init", "-q", "--bare", "-b", "main")
+    git(base_deployee, "remote", "add", "origin", str(amont))
+    git(base_deployee, "push", "-q", "-u", "origin", "main")
+    return base_deployee
+
+
+def _modifier(base: Path) -> None:
+    (base / "a.md").write_text("# A, corrigé\n", encoding="utf-8")
+
+
+def _indexer(base: Path) -> None:
+    _modifier(base)
+    git(base, "add", "-A")
+
+
+def _ajouter(base: Path) -> None:
+    (base / "neuf").mkdir()
+    (base / "neuf" / "b.md").write_text("# B\n", encoding="utf-8")
+
+
+def _remiser(base: Path) -> None:
+    _modifier(base)
+    git(base, "stash", "push", "-q")
+
+
+def _autre_branche(base: Path) -> None:
+    git(base, "checkout", "-q", "-b", "essai")
+    _indexer(base)
+    git(base, "commit", "-q", "-m", "essai")
+    git(base, "checkout", "-q", "main")
+
+
+@pytest.mark.parametrize(
+    "travail, motif",
+    [
+        (_modifier, "1 fichier(s)"),
+        (_indexer, "1 fichier(s)"),
+        (_ajouter, "1 fichier(s)"),
+        (_remiser, "git stash"),
+        (_autre_branche, "1 commit(s) d'autres branches"),
+    ],
+)
+def test_retire_refuse_de_perdre_un_travail_local(hub, base_poussee, travail, motif):
+    travail(base_poussee)
+    config = HubConfig.load(hub[0])
+    rapport = catalog.retire(config, "base-x")
+    assert rapport.removed is False
+    assert len(rapport.blocked_reasons) == 1 and motif in rapport.blocked_reasons[0]
+    assert base_poussee.is_dir()
+
+    assert catalog.retire(config, "base-x", force=True).removed is True
+    assert not base_poussee.exists()
+
+
+def test_retire_un_travail_non_commite_compte_aussi_sans_remote(hub, base_deployee):
+    _modifier(base_deployee)
+    rapport = catalog.retire(HubConfig.load(hub[0]), "base-x")
+    assert rapport.removed is False
+    assert (base_deployee / "a.md").read_text(encoding="utf-8") == "# A, corrigé\n"
+
+
+def test_retire_des_commits_en_avance_ne_sont_signales_qu_une_fois(hub, base_poussee):
+    _indexer(base_poussee)
+    git(base_poussee, "commit", "-q", "-m", "second")
+    rapport = catalog.retire(HubConfig.load(hub[0]), "base-x")
+    assert len(rapport.blocked_reasons) == 1
+
+
+def test_retire_un_etat_git_illisible_bloque(hub, base_poussee):
+    (base_poussee / ".git" / "index").write_bytes(b"corrompu")
+    rapport = catalog.retire(HubConfig.load(hub[0]), "base-x")
+    assert rapport.removed is False
+    assert any("impossible à vérifier" in r for r in rapport.blocked_reasons)
+
+
+def test_retire_sans_depot_ne_lit_pas_celui_du_hub(hub):
+    """`bases/` vit dans le clone du hub : git, lancé dans une base sans `.git`,
+    répondrait pour lui — un hub propre et poussé ferait passer la base."""
+    hub_root, bases = hub
+    (hub_root / ".gitignore").write_text("*\n", encoding="utf-8")
+    git(hub_root, "init", "-q", "-b", "main")
+    (bases / "base-x").mkdir()
+    (bases / "base-x" / "a.md").write_text("# A\n", encoding="utf-8")
+    rapport = catalog.retire(HubConfig.load(hub_root), "base-x")
+    assert rapport.removed is False
+    assert (bases / "base-x" / "a.md").is_file()
+
+
+def test_retire_ignore_le_verrou_du_hub(hub, base_poussee):
+    (base_poussee / ".okf-hub.lock").touch()
+    assert catalog.retire(HubConfig.load(hub[0]), "base-x").removed is True
+
+
 # --- CLI (catalog_cmd) ----------------------------------------------------------
 
 

@@ -534,11 +534,13 @@ uv run okf-hub catalog retire <nom>            # garde-fous, puis suppression
 uv run okf-hub catalog retire <nom> --forget   # + oublie l'entrée du catalogue
 ```
 
-Deux garde-fous, jamais bloquants avec `--force` : aucune proposition ne doit
-dormir dans `proposals/pending/` de la base, et — si elle a un remote — sa
-branche amont suivie ne doit pas être en retard sur `HEAD` (vérification
-**locale uniquement**, sans nouvel accès réseau ; un dépôt purement local n'est
-jamais concerné). La suppression elle-même reste ce qu'elle a toujours été : le
+Trois garde-fous, jamais bloquants avec `--force` : aucune proposition ne doit
+dormir dans `proposals/pending/` de la base ; aucun travail ne doit y être non
+commité (fichier modifié ou non suivi, `git stash`) ; et — si elle a un remote —
+tous les commits de ses branches locales doivent y être (vérification **locale
+uniquement**, sans nouvel accès réseau ; les commits d'un dépôt purement local
+ne sont jamais concernés). Si git ne peut pas répondre, le retrait est refusé
+aussi. La suppression elle-même reste ce qu'elle a toujours été : le
 répertoire du bundle sous `bases/`, jamais l'entrée du catalogue (séparée,
 `--forget` pour l'oublier aussi) ni le dépôt distant. Rien n'est perdu tant que
 le dépôt existe ailleurs — un bundle est un dépôt git autonome. Le retrait est
