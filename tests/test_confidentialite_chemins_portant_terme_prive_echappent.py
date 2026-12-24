@@ -1,4 +1,5 @@
-"""Les hooks examinent aussi les chemins que le diff ne montre pas en `+++ b/`."""
+"""Les hooks examinent aussi les chemins que le diff ne montre pas en `+++ b/`, et
+les contenus qu'il omet ou qu'un découpage en lignes perdrait."""
 
 import io
 import subprocess
@@ -49,3 +50,38 @@ def test_fichier_vide_accentue_refuse_a_la_poussee(depot, monkeypatch):
     ligne = f"refs/heads/main {apres} refs/heads/main {avant}\n"
     monkeypatch.setattr("sys.stdin", io.StringIO(ligne))
     assert conf.main(["poussee"]) == 1
+
+
+CONTENUS = [
+    b"\x00\x01 zorglub",             # git le tient pour binaire
+    b"\xff\xfe\x00 zorglub",
+    b"avant\rzorglub\r\n",           # un retour chariot isolé
+    "avant\u2028zorglub\n".encode(),
+    b"++ zorglub\n",                 # `+++ zorglub` dans le diff
+]
+
+
+@pytest.mark.parametrize("contenu", CONTENUS)
+def test_aucun_contenu_n_echappe_au_commit(depot, contenu, capsys):
+    (depot / "piece.bin").write_bytes(contenu)
+    git("add", "-A")
+    assert conf.main(["index"]) == 1
+    assert "piece.bin : « zorglub »" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("contenu", CONTENUS)
+def test_aucun_contenu_n_echappe_a_la_poussee(depot, contenu, monkeypatch):
+    avant = git("rev-parse", "HEAD")
+    (depot / "piece.bin").write_bytes(contenu)
+    (depot / ".gitattributes").write_text("*.bin binary\n", encoding="utf-8")
+    git("add", "-A")
+    git("commit", "-q", "-m", "ajout")
+    ligne = f"refs/heads/main {git('rev-parse', 'HEAD')} refs/heads/main {avant}\n"
+    monkeypatch.setattr("sys.stdin", io.StringIO(ligne))
+    assert conf.main(["poussee"]) == 1
+
+
+def test_un_fichier_binaire_neutre_passe(depot):
+    (depot / "image.png").write_bytes(bytes(range(256)) * 64)
+    git("add", "-A")
+    assert conf.main(["index"]) == 0

@@ -79,10 +79,18 @@ def trouver(rx: re.Pattern | None, texte: str) -> list[str]:
 
 
 def _git(*args: str) -> str:
+    # Décodé ici, sans conversion des fins de ligne : `text=True` ferait d'un retour
+    # chariot isolé un saut de ligne, et la suite, sans son `+`, sortirait du contrôle.
     return subprocess.run(
-        ["git", *args], capture_output=True, check=True, text=True, encoding="utf-8",
-        errors="replace",
-    ).stdout
+        ["git", *args], capture_output=True, check=True,
+    ).stdout.decode("utf-8", errors="replace")
+
+
+def _diff(*args: str) -> str:
+    """Diff dont rien n'est omis : un fichier que git tient pour binaire (un NUL,
+    un attribut) publie son contenu comme un autre."""
+    return _git("-c", "core.quotePath=false", *args,
+                "--no-color", "--no-ext-diff", "--no-textconv", "--text")
 
 
 def _chemins(*args: str) -> list[str]:
@@ -93,13 +101,21 @@ def _chemins(*args: str) -> list[str]:
 
 
 def _lignes_ajoutees(diff: str):
-    """(fichier, texte) pour chaque ligne ajoutée d'un diff, chemins compris."""
+    """(fichier, texte) pour chaque ligne ajoutée d'un diff ; les chemins, eux,
+    viennent de `_chemins`."""
     fichier = "?"
-    for ligne in diff.splitlines():
-        if ligne.startswith("+++ b/"):
-            fichier = ligne[6:]
-            yield fichier, fichier
-        elif ligne.startswith("+") and not ligne.startswith("+++"):
+    # Un `+++ ` n'est un en-tête qu'avant le premier `@@` d'un fichier : après, c'est
+    # une ligne ajoutée qui commence par `++ `.
+    entete = True
+    # `\n` seul, comme git : `splitlines()` coupe aussi sur `\r`, `\f`, U+2028…
+    for ligne in diff.split("\n"):
+        if ligne.startswith("diff "):
+            entete = True
+        elif ligne.startswith("@@"):
+            entete = False
+        elif entete and ligne.startswith("+++ "):
+            fichier = (ligne[6:] if ligne.startswith("+++ b/") else ligne[4:]).rstrip("\t")
+        elif ligne.startswith("+"):
             yield fichier, ligne[1:]
 
 
@@ -135,7 +151,7 @@ def _poussee(stdin: str) -> list[tuple[str, str]]:
             court = sha[:12]
             entete = _git("log", "-1", "--format=%an <%ae>%n%cn <%ce>%n%B", sha)
             elements += [(f"{court} (auteur, message)", l) for l in entete.splitlines()]
-            diff = _git("show", "--format=", "-p", "--no-color", sha)
+            diff = _diff("show", "--format=", "-p", sha)
             elements += [(f"{court} {f}", t) for f, t in _lignes_ajoutees(diff)]
             elements += [(f"{court} {c}", c) for c in _chemins("show", "--format=", sha)]
     return elements
@@ -157,7 +173,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if argv[0] == "index":
-        elements = list(_lignes_ajoutees(_git("diff", "--cached", "-U0", "--no-color")))
+        elements = list(_lignes_ajoutees(_diff("diff", "--cached", "-U0")))
         elements += [(c, c) for c in _chemins("diff", "--cached")]
         quoi = "ce commit"
     elif argv[0] == "message":
