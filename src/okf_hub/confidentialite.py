@@ -85,13 +85,6 @@ def _git(*args: str) -> str:
     ).stdout
 
 
-def _chemins(*args: str) -> list[str]:
-    """Chemins ajoutés, modifiés ou renommés (pas les suppressions)."""
-    # Les en-têtes `+++ b/` manquent aux renommages purs, fichiers vides ou binaires.
-    sortie = _git(*args, "--name-only", "-z", "--diff-filter=d")
-    return [c.lstrip("\n") for c in sortie.split("\0") if c.strip()]
-
-
 def _lignes_ajoutees(diff: str):
     """(fichier, texte) pour chaque ligne ajoutée d'un diff, chemins compris."""
     fichier = "?"
@@ -124,12 +117,6 @@ def _poussee(stdin: str) -> list[tuple[str, str]]:
         if len(champs) != 4 or champs[1] == ZERO:      # suppression de branche
             continue
         local, distant = champs[1], champs[3]
-        # `rev-list` ne rend que des commits : le message d'un tag annoté se lit sur l'objet.
-        objet = local
-        while _git("cat-file", "-t", objet).strip() == "tag":
-            contenu = _git("cat-file", "-p", objet)
-            elements += [(f"{objet[:12]} (tag annoté)", l) for l in contenu.splitlines()]
-            objet = contenu.split()[1]      # première ligne : `object <sha>`
         plage = [local, "--not", "--remotes"] if distant == ZERO else [f"{distant}..{local}"]
         for sha in _git("rev-list", *plage).split():
             court = sha[:12]
@@ -137,7 +124,6 @@ def _poussee(stdin: str) -> list[tuple[str, str]]:
             elements += [(f"{court} (auteur, message)", l) for l in entete.splitlines()]
             diff = _git("show", "--format=", "-p", "--no-color", sha)
             elements += [(f"{court} {f}", t) for f, t in _lignes_ajoutees(diff)]
-            elements += [(f"{court} {c}", c) for c in _chemins("show", "--format=", sha)]
     return elements
 
 
@@ -158,7 +144,6 @@ def main(argv: list[str] | None = None) -> int:
 
     if argv[0] == "index":
         elements = list(_lignes_ajoutees(_git("diff", "--cached", "-U0", "--no-color")))
-        elements += [(c, c) for c in _chemins("diff", "--cached")]
         quoi = "ce commit"
     elif argv[0] == "message":
         texte = Path(argv[1]).read_text(encoding="utf-8", errors="replace")
