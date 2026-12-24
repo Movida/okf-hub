@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from . import hublog
@@ -163,6 +164,15 @@ def sync_one(repo: Path) -> None:
 
 
 def sync_all(config: HubConfig) -> None:
-    """Synchronise, au démarrage, chaque base installée disposant d'un remote."""
-    for repo in _candidate_dirs(config.bases_dir):
-        sync_one(repo)
+    """Synchronise, au démarrage, chaque base installée disposant d'un remote.
+
+    Les bases sont traitées ensemble : un client MCP attend le serveur pendant
+    tout ce temps, et des remotes qui ne répondent pas coûtaient leur somme (22 à
+    72 s relevées pour 7 bases) au lieu du plus lent. Chaque base a son dépôt et
+    son verrou ; rien n'est partagé entre les fils.
+    """
+    repos = _candidate_dirs(config.bases_dir)
+    if not repos:
+        return
+    with ThreadPoolExecutor(max_workers=len(repos)) as fils:
+        list(fils.map(sync_one, repos))
