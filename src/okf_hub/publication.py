@@ -119,14 +119,14 @@ def lignes_ajoutees(diff: str, commit: str) -> list[Ligne]:
     return out
 
 
-def etat_distant(racine: Path, remote: str, branche: str) -> tuple[str, str]:
+def etat_distant(racine: Path, remote: str, branche: str, sha: str = "HEAD") -> tuple[str, str]:
     """Ce que la réplique a sur `branche`, lu dans son annonce de réception :
     `git push --dry-run --porcelain` n'envoie rien et ne demande que le droit de
     pousser. Rend (drapeau, résumé) de la ligne de la référence : `*` branche
     absente, ` ` avance rapide (`ancien..nouveau`), `=` à jour, `!` refusée.
     Lève `PublicationRefusee` si le remote ne répond pas."""
     res = _git(racine, "push", "--dry-run", "--porcelain", remote,
-               f"HEAD:refs/heads/{branche}", check=False)
+               f"{sha}:refs/heads/{branche}", check=False)
     for ligne in res.stdout.splitlines():
         champs = ligne.split("\t")
         if len(champs) >= 3 and champs[1].endswith(f":refs/heads/{branche}") and champs[0]:
@@ -137,14 +137,14 @@ def etat_distant(racine: Path, remote: str, branche: str) -> tuple[str, str]:
     )
 
 
-def sortants(racine: Path, drapeau: str, resume: str) -> list[str]:
-    """Commits de HEAD que la réplique n'a pas, du plus ancien au plus récent."""
+def sortants(racine: Path, drapeau: str, resume: str, sha: str = "HEAD") -> list[str]:
+    """Commits de `sha` que la réplique n'a pas, du plus ancien au plus récent."""
     if drapeau == "=":
         return []
     if drapeau == "*":
-        plage = ["HEAD"]
+        plage = [sha]
     else:  # « ancien..nouveau » : l'ancien est connu ici, sinon l'avance rapide serait refusée
-        plage = [f"{resume.split('..')[0]}..HEAD"]
+        plage = [f"{resume.split('..')[0]}..{sha}"]
     return _git(racine, "rev-list", "--reverse", *plage).stdout.split()
 
 
@@ -214,7 +214,12 @@ def publier(config: HubConfig, nom: str, *, dry_run: bool = False) -> Bilan:
     if not branche:
         raise PublicationRefusee(f"la base '{nom}' n'est sur aucune branche (HEAD détachée)")
 
-    drapeau, resume = etat_distant(racine, remote, branche)
+    # Sha figé : un commit concurrent ne doit pas partir sans avoir été contrôlé.
+    tete = _git(racine, "rev-parse", "--verify", "--quiet", "HEAD", check=False).stdout.strip()
+    if not tete:
+        raise PublicationRefusee(f"la base '{nom}' n'a encore aucun commit")
+
+    drapeau, resume = etat_distant(racine, remote, branche, tete)
     if drapeau not in "* =":
         raise PublicationRefusee(
             f"la réplique a sur '{branche}' des commits que la base n'a pas : "
@@ -224,7 +229,7 @@ def publier(config: HubConfig, nom: str, *, dry_run: bool = False) -> Bilan:
         )
 
     bilan = Bilan(base=nom, remote=remote, branche=branche,
-                  commits=sortants(racine, drapeau, resume))
+                  commits=sortants(racine, drapeau, resume, tete))
     if not bilan.commits:
         return bilan
 
@@ -248,7 +253,7 @@ def publier(config: HubConfig, nom: str, *, dry_run: bool = False) -> Bilan:
         return bilan
 
     pousse = _git(racine, "push", "--quiet", remote,
-                  f"HEAD:refs/heads/{branche}", check=False)
+                  f"{tete}:refs/heads/{branche}", check=False)
     if pousse.returncode != 0:
         raise PublicationRefusee(
             f"git push vers '{remote}' refusé.",
