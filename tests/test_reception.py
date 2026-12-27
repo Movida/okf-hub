@@ -302,13 +302,28 @@ def test_commit_en_echec_ne_laisse_rien_et_n_arrete_pas_la_suite(poste, recevoir
     assert recevoir(note("a"))[0]["verdict"] == "deposited"
 
 
-def test_base_partagee_illisible_fait_attendre(poste, recevoir, modele):
+def test_base_partagee_illisible_fait_attendre(poste, recevoir):
     hub_root, _ = poste
     _reglage(hub_root, **{"shared-bases": ["base-p", "base-en-panne"]})
-    modele.rend((1, "(aucune)"))
-    nommee, sans = recevoir(note("a", base="base-en-panne"), note("b", base=None))
+    nommee, sans, autre = recevoir(note("a", base="base-en-panne"), note("b", base=None), note("c"))
     assert nommee["code"] == sans["code"] == "base-indisponible"
     assert nommee["verdict"] == sans["verdict"] == "failed"
+    assert autre["verdict"] == "deposited"
+
+
+def test_note_recue_par_une_base_devenue_illisible_n_est_pas_rangee_ailleurs(poste, recevoir, modele):
+    _, registry = poste
+    modele.rend((1, "base-r"))
+    (v,) = recevoir(note(base=None))
+    manifeste = registry.get("base-r").root / "okf-bundle.yaml"
+    texte = manifeste.read_text(encoding="utf-8")
+    manifeste.write_text("name: [", encoding="utf-8")
+    modele.rend((1, "base-p"))
+    assert recevoir(note(base=None))[0]["code"] == "base-indisponible"
+    assert len(modele.appels()) == 1
+    assert _en_attente(registry, "base-p") == []
+    manifeste.write_text(texte, encoding="utf-8")
+    assert recevoir(note(base=None)) == [{**v, "verdict": "already"}]
 
 
 def test_plafond_compte_les_depots_seulement(poste, recevoir):

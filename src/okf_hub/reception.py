@@ -50,6 +50,7 @@ EXTRAIT_PERIMETRE = 2_000
 DELAI_MODELE_S = 300
 #: Aucune base ne peut porter ce nom (§ 3.3).
 AUCUNE = "(aucune)"
+ILLISIBLE = "une base partagée n'est pas lisible sur ce hub"
 
 CONSIGNE = """\
 Tu ranges des notes dans des bases de connaissance. Pour chaque note, choisis la base dont le périmètre la couvre, ou « {aucune} » si aucune ne la couvre. Rends un choix par note, avec son numéro.
@@ -272,6 +273,11 @@ class Passage:
     def _choisir(self, notes: list[Note]) -> dict[str, str | Echec]:
         """Le choix de chaque note sans base, par clé. Un seul appel, borné par le
         plafond."""
+        if self.absentes:
+            # La note a pu être reçue par la base qu'on ne lit pas : la ranger
+            # ailleurs la doublerait. Une note qui nomme sa base n'a pas ce risque.
+            illisible = Echec("base-indisponible", ILLISIBLE)
+            return {n.cle: illisible for n in notes if n.base is None}
         lot: dict[str, Note] = {}
         for n in notes:
             if n.base is None and n.cle not in self.recues and len(lot) < self.plafond:
@@ -300,8 +306,8 @@ class Passage:
             # Une base partagée mais illisible aujourd'hui n'est pas un refus : la
             # note l'attend. Le reste a une seule réponse, qui ne dit pas si la
             # base nommée existe.
-            if nom in self.absentes or (nom == AUCUNE and self.absentes):
-                raise Echec("base-indisponible", "une base partagée n'est pas lisible sur ce hub")
+            if nom in self.absentes:
+                raise Echec("base-indisponible", ILLISIBLE)
             raise Refus("hors-perimetre", "aucune base partagée n'accueille cette note")
         prop = propose_tool.deposer(self.bases[nom], note.champs)
         self.recues[note.cle] = (nom, prop)

@@ -15,7 +15,8 @@ Le projet suit la version de la spécification qu'il implémente : `bundle-spec 
 - Une note qui ne nomme pas sa base est rangée par un appel à `claude`, un seul
   pour toutes, sans outil, dont la réponse est vérifiée contre la liste.
 - Une note rejouée ne crée rien : sa clé est dans la proposition
-  (`received-from`), cherchée en attente, acceptée et rejetée.
+  (`received-from`), cherchée en attente, acceptée et rejetée. Si une base
+  partagée est illisible, les notes qui ne nomment pas leur base attendent.
 - `receive-max-notes` (défaut 20) borne les dépôts d'un passage.
 - `authenticated-by` (spécifié en rév. 4.9) est écrit par cette commande, rendu
   par `kb_proposal_status` et `okf-review inventory`, et repris en trailer

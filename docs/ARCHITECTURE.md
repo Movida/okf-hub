@@ -1202,6 +1202,7 @@ Origine : décision du propriétaire du 27/12/2026 (spec § 4.6.f). Module
 | Pannes et refus | `refused` seulement si rejouer ne changerait rien ; base partagée illisible, modèle muet, choix hors liste, `key` ou `from` invalides : `failed` | L'appelant retire du canal une note refusée : un refus prononcé sur une panne la perdrait. |
 | Aucune base partagée lisible | Sortie 2, aucun verdict | Une configuration fautive ne doit pas refuser tout un canal. |
 | Rejeu | Index des `received-from`, relu à chaque passage, sous `base_lock(<racine du hub>)` | Aucun état à côté de git. Le verrou de base ne suffit pas : deux passages pourraient ranger la même note dans deux bases. Il se prend toujours avant un verrou de base. |
+| Base partagée illisible | Les notes sans base attendent toutes, aucun modèle n'est lancé ; celles qui nomment une base lisible passent | Ses clés ne se relisent pas : le modèle pourrait ranger ailleurs une note qu'elle a déjà. Une note qui nomme sa base y revient toujours. |
 | Plafond | Compte les dépôts ; borne aussi le lot confié au modèle | Des notes bloquées en tête n'affament pas la suite. |
 | Appel du modèle | `claude -p --tools "" --setting-sources "" --strict-mcp-config --no-session-persistence --output-format json --json-schema …`, consigne sur l'entrée standard, dans un dossier vide | Aucun outil, aucun réglage ni `CLAUDE.md` de l'opérateur, aucune note gardée dans l'historique des sessions. Une option inconnue du `claude` installé le fait échouer : les notes attendent. 2 000 caractères par note suffisent à dire son sujet. |
 
@@ -1454,7 +1455,7 @@ pour vérifier la couverture sans relire la suite.
 | Exigence (§ 4.6.f) | Test (`tests/test_reception.py`) |
 |---|---|
 | Une proposition au format § 6.1, un commit par note, verdicts dans l'ordre | `test_note_deposee_en_un_commit`, `test_un_commit_par_note_et_ordre_des_verdicts`, `test_sujet_absent_tire_de_l_affirmation` |
-| Rejeu sans doublon, tous statuts ; `sources` ne compte pas ; un passage à la fois | `test_rejouer_ne_double_pas`, `test_note_deja_resolue_n_est_pas_redeposee`, `test_cle_citee_dans_les_sources_ne_compte_pas`, `test_deux_receptions_ne_se_croisent_pas` |
+| Rejeu sans doublon, tous statuts ; `sources` ne compte pas ; un passage à la fois | `test_rejouer_ne_double_pas`, `test_note_deja_resolue_n_est_pas_redeposee`, `test_cle_citee_dans_les_sources_ne_compte_pas`, `test_note_recue_par_une_base_devenue_illisible_n_est_pas_rangee_ailleurs`, `test_deux_receptions_ne_se_croisent_pas` |
 | Refus avant toute écriture, sans recopier la valeur ni le terme | `test_refus_avant_toute_ecriture`, `test_troncature_du_sujet_controlee_aussi`, `test_ce_qui_est_recu_passe_les_gardes_de_publish` |
 | Bases partagées seulement ; privée et absente indiscernables ; publique exclue | `test_perimetre_partage_exige`, `test_base_privee_indiscernable_d_une_absente`, `test_base_publique_ne_recoit_pas` |
 | Pannes : la note attend, les suivantes passent, rien ne reste à moitié écrit | `test_faute_du_canal_n_est_pas_un_refus`, `test_commit_en_echec_ne_laisse_rien_et_n_arrete_pas_la_suite`, `test_base_partagee_illisible_fait_attendre`, `test_aucune_base_partagee_arrete_sans_refuser` |
