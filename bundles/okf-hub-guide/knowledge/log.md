@@ -7,6 +7,8 @@ plus récent en premier. Le gestionnaire y ajoute une ligne à chaque intégrati
 
 * **Cycle de vie** : la session d'`okf-ranger` ne lit que la base qu'elle range,
   quand cette base est partagée.
+* **Rôles** et **Proposer** : des notes peuvent arriver par un canal de
+  l'opérateur (`okf-hub receive`, rév. 4.11), avec leur émetteur authentifié.
 
 ## 2026-12-24
 

@@ -118,6 +118,22 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--dry-run", action="store_true",
         help="Passe les gardes sans rien envoyer.",
     )
+    receive_parser = sous_commandes.add_parser(
+        "receive",
+        help="Reçoit des propositions d'un canal de l'opérateur (§ 4.6.f) : une note "
+        "JSON par ligne sur l'entrée standard, un verdict JSON par note sur la sortie. "
+        "N'écrit que dans les bases partagées, après les gardes de « publish ». "
+        "Demande --scope shared, placé avant « receive ».",
+    )
+    receive_parser.add_argument(
+        "--submitted-by", required=True,
+        help="Qui dépose, au sens de kb_propose (`process:<id>`) : le releveur du canal. "
+        "L'émetteur de chaque note est dans son champ `from`.",
+    )
+    receive_parser.add_argument(
+        "--model", default=None,
+        help="Modèle qui choisit la base des notes qui n'en nomment pas (défaut : celui de claude).",
+    )
     args = parser.parse_args(argv)
     if args.command and args.transport != "stdio":
         parser.error(
@@ -204,6 +220,11 @@ def main(argv: list[str] | None = None) -> int:
         from .publication import main as publish_main
 
         return publish_main(config, args.base, dry_run=args.dry_run)
+
+    if getattr(args, "command", None) == "receive":
+        from .reception import main as receive_main
+
+        return receive_main(config, args.submitted_by, modele=args.model)
 
     http = None
     if args.transport == "http":

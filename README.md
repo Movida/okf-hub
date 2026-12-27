@@ -791,6 +791,35 @@ réplique a divergé, rien n'est forcé. Rien n'est tiré de la réplique : ce q
 dans son annonce de réception, la publication n'a besoin que du droit de pousser. Le remote se change par
 `publish-remote`.
 
+### Recevoir des notes d'un canal
+
+Des sessions qui n'atteignent pas le hub peuvent laisser ce qu'elles apprennent
+dans un canal à vous (une file, un courrier). Un script le relève et passe les
+notes au hub, une par ligne (spec § 4.6.f) :
+
+```sh
+okf-hub --scope shared receive --submitted-by process:mon-releveur < notes.jsonl
+```
+
+```json
+{"key": "file#42", "from": "equipe-x", "claim": "Le bouton est dans le menu profil.", "sources": ["https://exemple.org/note"], "base": "ma-base-partagee", "subject": "reconnexion"}
+```
+
+`from` est l'émetteur **que le canal a authentifié**, jamais ce que la note dit
+d'elle-même. `base` et `subject` sont facultatifs : `claude` choisit la base des
+notes qui n'en nomment pas, en un seul appel (`--model` pour le choisir ;
+`OKF_RANGER_CLAUDE` donne son chemin hors d'un shell de connexion). Le hub rend
+une ligne par note, dans le même ordre :
+
+| `verdict` | Que faire de la note |
+|---|---|
+| `deposited`, `already` | La retirer du canal : elle est dans `base`, sous `id` |
+| `refused` | Répondre à l'émetteur avec `code` et `reason`, puis la retirer |
+| `failed` | La laisser : elle se rejoue sans risque de doublon. `code: plafond` n'est pas une panne, son tour viendra |
+
+Rien n'est commité avant que la note ait passé les gardes de `publish`. Une base
+privée, publique ou inconnue répond la même chose : `hors-perimetre`.
+
 ### La réplique, sur l'autre machine
 
 `okf-hub replica` sert les bases partagées en **MCP sur HTTP** (`/mcp`), en
@@ -1000,6 +1029,9 @@ secret-patterns: ['MONORG-[0-9A-F]{32}']
 agent-review: [ma-base-partagee]
 ranger-min-pending: 5
 ranger-max-wait-hours: 24
+
+# Notes déposées au plus par passage de `okf-hub receive` (défaut : 20).
+receive-max-notes: 20
 
 # Instance servie en HTTP (« Une instance HTTP ») : lue par `--transport http`
 # seulement, une section mal écrite n'empêche ni stdio ni `okf-hub web`.

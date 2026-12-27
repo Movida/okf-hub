@@ -638,6 +638,10 @@ Tri par `submitted-at` **décroissant** ; une proposition sans date passe en fin
 de liste. Le **corps** n'est pas retourné : suivez `integrated-into` avec
 `kb_read` pour lire ce qui a été intégré.
 
+Une proposition arrivée par un canal de l'opérateur (`okf-hub receive`, spec
+§ 4.6.f) porte en plus, sur la ligne `soumise`, `authenticated-by` : l'émetteur
+que ce canal a authentifié. `submitted_by` filtre toujours sur la valeur déclarée.
+
 **Le statut vient de l'emplacement du fichier**, qui fait foi (§ 6.2). Le champ
 `status` du frontmatter n'est qu'affiché. En cas de divergence, la ligne
 `[incohérence status/emplacement : … — l'emplacement fait foi]` est ajoutée et

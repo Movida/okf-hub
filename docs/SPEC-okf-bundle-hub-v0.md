@@ -10,7 +10,7 @@
 > sont recensés dans [`ARCHITECTURE.md`](ARCHITECTURE.md), section « Écarts
 > assumés » — nulle part ailleurs.
 >
-> **Révision courante : 4.10.** L'amendement rév. 4.1 (premier retour d'usage
+> **Révision courante : 4.11.** L'amendement rév. 4.1 (premier retour d'usage
 > réel d'une session consommatrice, post-J5) a été intégré dans le corps du
 > texte, section par section, plutôt qu'annexé : les renvois « § x.y » du code
 > restent ainsi la seule adresse d'une exigence. Les passages issus de
@@ -44,7 +44,9 @@
 > réplique ; mention **(rév. 4.9)**. La **rév. 4.10** (§ 4.4.e, § 7.1, § 7.2)
 > fait du relecteur l'auteur git des commits de résolution, le hub en restant le
 > committer, et compte dans le sujet d'un commit de vues les plans déjà résolus ;
-> mention **(rév. 4.10)**.
+> mention **(rév. 4.10)**. La **rév. 4.11** (§ 4.1, § 4.5, § 4.6.f, § 5.5,
+> § 6.1, § 6.2, § 8) reçoit des propositions d'un canal de l'opérateur
+> par `okf-hub receive` ; mention **(rév. 4.11)**.
 
 Document d'implémentation, révision 4.1 — révision 4 (version finale pour
 implémentation, intégrant les retours des trois relectures croisées), amendée
@@ -504,6 +506,7 @@ shared-bases: [une-base-partagee]                  # rév. 4.8, § 4.6
 agent-review: [une-base-partagee]                  # rév. 4.8, § 7.1 étape 5 bis
 publish-remote: replica                            # rév. 4.8, § 4.6.c
 secret-patterns: ['MONORG-[0-9A-F]{32}']           # rév. 4.8, § 4.6.c
+receive-max-notes: 20                              # rév. 4.11, § 4.6.f
 ```
 
 **Interface web (rév. 4.5).** La clé `web`, dans `hub-config.local.yaml`
@@ -790,7 +793,9 @@ dans un seul sens : `okf-hub publish` pousse une base partagée vers sa répliqu
 sous gardes (§ 4.6.c). **(rév. 4.9)** Et une dans l'autre sens, toujours à
 l'initiative de la machine de l'opérateur : `okf-hub collect` relève les
 propositions reçues par la réplique, jamais autre chose, chacune repassée par
-la validation du § 5.5 (§ 4.6.e).
+la validation du § 5.5 (§ 4.6.e). **(rév. 4.11)** `okf-hub receive` (§ 4.6.f) ne
+synchronise rien : il lit son entrée standard, le transport est celui de
+l'opérateur.
 
 ### 4.6 Niveaux de diffusion, réplique et publication (rév. 4.8)
 
@@ -986,6 +991,74 @@ réconciliation. Le commit de la boîte vit sur une autre branche, qui n'entre
 jamais dans la base. L'opérateur fait confiance à sa réplique pour l'identité
 qu'elle écrit, comme il lui fait confiance pour la visibilité qu'elle
 applique.
+
+#### f) Propositions reçues d'un canal de l'opérateur (rév. 4.11)
+
+Un opérateur a déjà un canal où ses sessions écrivent sans atteindre le hub :
+une file, un courrier, un formulaire. Elles doivent pouvoir y laisser une
+affirmation **sans connaître les bases**, machine de l'opérateur éteinte
+comprise. Le hub reçoit alors ce que le canal apporte, sans rien savoir du
+canal : `okf-hub --scope shared receive --submitted-by <id>`, lancé par
+l'opérateur ou sa tâche, lit des **notes** sur son entrée standard et rend un
+verdict par note sur sa sortie. Relever le canal, répondre à l'émetteur et
+retirer la note du canal reviennent au script de l'opérateur.
+
+- **Une note** est un objet JSON sur une ligne. `key` : sa clé stable dans le
+  canal (200 caractères). `from` : son émetteur, **tel que le canal l'a
+  authentifié** (100 caractères). `claim` : l'affirmation. `sources` : au moins
+  une. `base` et `subject`, facultatifs, sont des suggestions. Tout autre champ
+  est refusé.
+- **La proposition** suit le § 6.1 : `type: observation`, `confidence: medium`,
+  `concerns` = `subject`, sinon les 200 premiers caractères de `claim` ramenés
+  sur une ligne ; `submitted-by` = l'option de la commande, qui nomme le
+  releveur ; `authenticated-by` = `from` ; `received-from` = `key`.
+- **Ordre, pour chaque note** : la forme (validation du § 5.5, sans caractère
+  de contrôle) ; le détecteur de secrets, puis la garde des termes privés, ceux
+  du c), sur ce qui sera écrit, fichier et message de commit ; le choix de la
+  base ; l'écriture dans `proposals/pending/` et **un commit par note**, sous
+  verrou et index temporaire (§ 4.4.b), message du § 5.5 suffixé `(received)`,
+  trailers `Submitted-By:` et `Authenticated-By:`. Toutes les gardes passent
+  **avant** le commit : une fois dans l'historique, un secret ou un terme privé
+  bloquerait la publication de toute la base.
+- **Où.** Dans une base partagée seulement : la commande exige `--scope shared`
+  et s'arrête sans rien lire sinon. Une base publique n'en reçoit pas, comme en
+  mode équipe (§ 4.7) : l'identité de l'émetteur y serait publiée.
+- **Choisir la base.** Une note qui nomme une base partagée y va. Les autres
+  partent ensemble dans **un seul** appel à un modèle, `claude -p`, sans aucun
+  outil ni réglage de l'opérateur, à sortie contrainte par un schéma, avec pour
+  chaque base partagée son titre, sa description et la section « Périmètre » de
+  sa gouvernance. La réponse est un nom de la liste ou « aucune » ; toute autre
+  vaut absence de réponse. Aucun modèle n'est lancé quand toutes les notes
+  nomment leur base. Le texte d'une note est une donnée non fiable : au pire, il
+  fait choisir une autre base partagée, où la revue le lira.
+- **Rejouer.** Une note dont la clé figure dans le `received-from` d'une
+  proposition d'une base partagée, en attente, acceptée ou rejetée, est déjà
+  reçue. Seul ce champ compte, jamais `sources`. Un seul passage à la fois par
+  hub, sous un verrou à sa racine : cette recherche couvre plusieurs bases.
+- **Plafond.** `receive-max-notes` (défaut : 20) borne les **dépôts** d'un
+  passage, et les notes confiées au modèle ; le reste attend le suivant. Une note
+  refusée, déjà reçue ou en panne ne compte pas, sans quoi quelques notes
+  bloquées en tête du canal affameraient les autres.
+
+Le verdict est un objet JSON par note, dans l'ordre d'entrée, écrit aussitôt :
+`key`, `verdict`, puis `base` et `id`, ou `code` et `reason`.
+
+| `verdict` | Sens, et ce qu'en fait l'appelant | `code` |
+|---|---|---|
+| `deposited` | Proposition commitée : retirer la note du canal | |
+| `already` | Clé déjà reçue, `base` et `id` d'alors : retirer la note | |
+| `refused` | La rejouer ne changerait rien : répondre à l'émetteur, retirer la note | `forme`, `sans-source`, `secret`, `confidentiel`, `hors-perimetre` |
+| `failed` | Rien d'écrit : la note reste dans le canal et se rejoue | `canal` (JSON, `key` ou `from` invalides), `aiguillage` (pas de choix valable du modèle), `base-indisponible` (une base partagée n'est pas lisible), `ecriture`, `plafond` |
+
+`reason` peut partir vers l'émetteur : elle ne recopie ni la valeur secrète, ni
+le terme privé, ni la règle. Une base nommée qui n'est pas partagée et une base
+absente ont la **même** réponse, `hors-perimetre`. La commande sort en 0 quand
+chaque note a son verdict, `failed` compris ; en 2 quand rien n'a été lu.
+
+L'opérateur fait confiance à son canal pour `from`, comme à sa réplique (e)) ;
+ce que le canal pose mal (`key`, `from`) est une panne, pas un refus : on ne le
+reproche pas à l'émetteur. `receive` est une commande de l'opérateur, pas un
+outil MCP. Un `collect` (e)) à venir a les mêmes gardes et le même dépôt.
 
 ### 4.7 Instance HTTP : mode local et mode équipe (rév. 4.9)
 
@@ -1292,7 +1365,8 @@ HEAD, § 4.4.b) :
 4. Commit ne contenant que ce fichier (+ les `.gitkeep` éventuels), via la
    séquence § 4.4.b.2 et l'identité explicite § 4.4.e. Message :
    `proposal: <id> (<type>) — <concerns tronqué à 60 car.>`, trailer
-   `Submitted-By: <submitted_by>`.
+   `Submitted-By: <submitted_by>`. **(rév. 4.11)** Un commit qui échoue retire le
+   fichier : un dépôt annoncé en échec n'en laisse pas un à moitié fait.
 5. Retourne `id` et chemin.
 
 **Fenêtre de crash résiduelle :** un crash entre le `rename()` (étape 3) et le
@@ -1314,7 +1388,10 @@ même personne mène plusieurs sessions. Aucun paramètre de l'outil ne porte
 ou en mode local ne l'écrit jamais. L'identité passe la validation des champs
 injectés dans un commit (ni `\n` ni `\r`, 100 caractères au plus) ; sinon la
 requête est refusée. En mode équipe, le droit de déposer est celui de
-`propose`, et une base publique ne reçoit rien (§ 4.7).
+`propose`, et une base publique ne reçoit rien (§ 4.7). **(rév. 4.11)** Une
+autre voie l'écrit : `okf-hub receive` (§ 4.6.f), commande de l'opérateur,
+d'après l'émetteur que son canal a authentifié. La règle ci-dessus tient : aucun
+outil MCP, et donc aucune session, ne le choisit.
 
 **La déduplication n'est pas la responsabilité du contributeur ni de cet
 outil** : les doublons sont traités par le gestionnaire à la revue (§ 7.1).
@@ -1662,7 +1739,13 @@ dans le menu profil. Constaté sur 3 postes le 13/06.
 par une instance en mode équipe (§ 4.7) ou par la réplique (§ 4.6.e), d'après
 l'en-tête d'un proxy de confiance, jamais fourni par une session (§ 5.5).
 Absent, la proposition vient d'une instance stdio ou en mode local, et
-`submitted-by` y est seul, déclaratif.
+`submitted-by` y est seul, déclaratif. **(rév. 4.11)** Écrit aussi par
+`okf-hub receive`, d'après l'émetteur que le canal a authentifié (§ 4.6.f).
+
+**Origine (rév. 4.11).** Champ facultatif `received-from: <clé>`, placé après
+`authenticated-by` : la clé de la note dans le canal qui l'a apportée, écrite par
+`okf-hub receive` seulement. Il suit la proposition dans `accepted/` et
+`rejected/` : c'est là que la note rejouée se reconnaît (§ 4.6.f).
 
 **Sémantique des types** — `observation` : fait constaté, sans présumer d'un
 document existant ; `correction` : contredit un contenu actuel ; `addition` :
@@ -1711,7 +1794,8 @@ commit de récupération tient alors lieu de commit de soumission).
 **(rév. 4.9)** `git log --grep "Authenticated-By: X"` retrouve ce qu'une
 identité authentifiée a proposé. Pour une proposition reçue par la réplique,
 le commit de relève tient lieu de commit de soumission (§ 4.6.e) ; celui de la
-boîte de dépôt n'entre jamais dans la base.
+boîte de dépôt n'entre jamais dans la base. **(rév. 4.11)** De même pour une
+note reçue d'un canal : le commit de `receive` est son commit de soumission.
 
 **Consultation par le contributeur (rév. 4.1) :** la limitation v0 sur ce point
 est **levée**. `kb_proposal_status` (§ 5.7) rend l'état et la résolution — motif
@@ -1869,6 +1953,7 @@ propositions inertes, rien d'autre.
 | Instance HTTP locale joignable **(rév. 4.9)** | Connexions acceptées des seuls pairs de `trusted-proxies` (défaut : le bouclage) ; `Origin` validé à chaque requête, contre le rebinding DNS depuis un navigateur du poste ; aucune autre route que `/mcp`. |
 | Instance HTTP en mode équipe **(rév. 4.9)** | Les règles de la réplique : en-tête d'identité cru d'un pair de confiance seulement, visibilité par base, base fermée et absente indiscernables. Proposer est un droit à part (`propose`), fermé par défaut ; aucune proposition dans une base publique (l'identité y serait publiée) ; `kb_hub_rescan` non offert. Aucune écriture du corpus n'est ouverte : la revue reste chez l'opérateur (§ 7). |
 | Proposition reçue d'un collaborateur par la réplique **(rév. 4.9)** | Inerte comme toute proposition. La relève (§ 4.6.e) la traite en donnée non fiable : validation du § 5.5 à nouveau, garde de confidentialité et détecteur de secrets avec la configuration de l'opérateur, refus signalé sans rien écrire dans la base ; un commit par proposition, sous verrou. La réplique ne se connecte jamais à la machine de l'opérateur. |
+| Note reçue d'un canal de l'opérateur **(rév. 4.11)** | Inerte comme toute proposition, et non fiable (§ 4.6.f) : validation du § 5.5, détecteur de secrets et garde des termes privés sur ce qui sera écrit, avant tout commit ; bases partagées seulement. Le modèle qui choisit la base n'a aucun outil, ne voit que les bases partagées, et sa réponse est vérifiée contre leur liste : une note qui le détourne change au pire de base partagée. Les réponses ne disent ni le terme reconnu, ni si une base nommée existe. Un émetteur qui inonde le canal est borné par `receive-max-notes`. |
 | Corruption par écritures concurrentes | `flock()` (auto-libéré à la mort du processus, fd frais par acquisition — § 4.4.b) + index git temporaire initialisé depuis HEAD + écriture atomique par `rename`. Fenêtre de crash résiduelle rattrapée par réconciliation (§ 7.1.0). **Tests de concurrence obligatoires (J2).** |
 | Déni par inflation | `content` ≤ 16 Ko, `sources` ≤ 20 × 300 car., `concerns` ≤ 200 car., `submitted_by` ≤ 100 car. → `INVALID_INPUT` au-delà. `description` de manifeste plafonnée (§ 3.3). Sorties d'outils plafonnées (§ 5). Re-scan silencieux sous cooldown 5 s (§ 4.4.c). **(rév. 4.9)** Le cooldown d'une instance HTTP vaut pour tous ses appelants ; la signature qui le lève est une lecture de `bases-dir`. Limiter le débit d'un appelant appartient au proxy, pas au hub. |
 
@@ -2425,9 +2510,45 @@ git, ce que la rév. 4.9 exclut) ; une adresse construite à partir du relecteur
 quand le lot ne résout rien de neuf (ses vues sont réelles : un lot interrompu
 se termine ainsi).
 
+### rév. 4.11 — recevoir d'un canal de l'opérateur
+
+Origine : décision du propriétaire du 27/12/2026. Proposer demandait d'atteindre
+le hub (stdio, poste allumé) et de choisir la base ; une session qui ne l'atteint
+pas laissait ce qu'elle avait appris dans son compte rendu, où personne ne le
+rangeait. La boîte de la réplique (rév. 4.9, § 4.6.e) répond à des
+collaborateurs sans autre canal, mais demande encore de nommer la base et fait
+porter à la réplique des écrits que rien ne sauvegarde ; elle reste spécifiée.
+
+Analyse des principes du § 1 : aucun n'est levé. Git reste canonique : la clé
+d'une note vit dans la proposition, aucun registre à côté (§ 1.1). Aucun
+protocole n'est inventé : du JSON par lignes, lu et écrit par un processus
+(§ 1.2). La frontière de confiance est inchangée : une note devient une
+proposition inerte (§ 1.3). Aucun mécanisme du § 4.4.b n'est touché : même
+verrou de base, même index temporaire ; le verrou de réception, à la racine du
+hub, s'y ajoute et se prend toujours avant eux.
+
+| § amendé | Objet |
+|---|---|
+| § 4.1 | Clé `receive-max-notes` |
+| § 4.5 | `receive` ne synchronise rien |
+| § 4.6.f (nouveau) | `okf-hub receive` : note, gardes, choix de la base, verdicts, rejeu, plafond |
+| § 5.5, § 6.1, § 6.2 | Seconde voie d'écriture d'`authenticated-by` ; `received-from` ; commit de réception ; un commit en échec retire le fichier |
+| § 8 | Note reçue d'un canal |
+
+Non retenu : un connecteur du hub par canal (il connaîtrait l'outillage de
+l'opérateur, et chaque canal nouveau serait une version du hub) ; une session
+qui lit les notes et propose (un travail de règles, sauf le choix de la base) ;
+un appel de modèle par note (le même travail, payé autant de fois) ; noter les
+clés reçues dans un fichier du hub (un second état, faux dès qu'un commit est
+défait) ; dire à l'émetteur quel terme est privé, ou qu'une base existe sans
+être partagée (la réponse sort de la machine) ; laisser l'émetteur choisir
+`type` et `confidence` (le gestionnaire les corrige à la revue, et le canal
+reste à un seul geste) ; un refus quand le modèle ne répond pas (la note serait
+perdue pour une panne).
+
 ---
 
-*Fin de spécification (rév. 4.10).* **Toute déviation par rapport aux principes du
+*Fin de spécification (rév. 4.11).* **Toute déviation par rapport aux principes du
 § 1 ou aux mécanismes du § 4.4.b doit être remontée au propriétaire du projet
 avant implémentation.** En cas de conflit non identifié entre deux révisions,
 **la plus ancienne prévaut** et le conflit est remonté.
