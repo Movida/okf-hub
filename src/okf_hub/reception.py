@@ -274,7 +274,8 @@ class Passage:
         plafond."""
         lot: dict[str, Note] = {}
         for n in notes:
-            if n.base is None and n.cle not in self.recues and len(lot) < self.plafond:
+            if (n.base is None and n.cle not in self.recues and not self.absentes
+                    and len(lot) < self.plafond):
                 lot.setdefault(n.cle, n)
         if not lot:
             return {}
@@ -290,6 +291,11 @@ class Passage:
         if note.cle in self.recues:
             base, prop = self.recues[note.cle]
             return {"key": note.cle, "verdict": "already", "base": base, "id": prop}
+        if self.absentes:
+            # Les `received-from` d'une base partagée illisible n'ont pas été
+            # relus : la clé y est peut-être. Déposer ailleurs doublerait la
+            # note ; elle attend que la base revienne.
+            raise Echec("base-indisponible", "une base partagée n'est pas lisible sur ce hub")
         plein = Echec("plafond", f"plafond de {self.plafond} dépôts par passage atteint")
         if self.deposees >= self.plafond:
             raise plein
@@ -297,11 +303,7 @@ class Passage:
         if isinstance(nom, Echec):
             raise nom
         if nom not in self.bases:
-            # Une base partagée mais illisible aujourd'hui n'est pas un refus : la
-            # note l'attend. Le reste a une seule réponse, qui ne dit pas si la
-            # base nommée existe.
-            if nom in self.absentes or (nom == AUCUNE and self.absentes):
-                raise Echec("base-indisponible", "une base partagée n'est pas lisible sur ce hub")
+            # Une seule réponse, qui ne dit pas si la base nommée existe.
             raise Refus("hors-perimetre", "aucune base partagée n'accueille cette note")
         prop = propose_tool.deposer(self.bases[nom], note.champs)
         self.recues[note.cle] = (nom, prop)

@@ -311,6 +311,20 @@ def test_base_partagee_illisible_fait_attendre(poste, recevoir, modele):
     assert nommee["verdict"] == sans["verdict"] == "failed"
 
 
+def test_note_rejouee_attend_la_base_illisible_qui_l_a_recue(poste, recevoir, modele, tmp_path):
+    """Les clés d'une base partagée illisible ne sont pas relues : la note rejouée
+    ne se redépose ni dans la base qu'elle nomme, ni dans celle du modèle."""
+    _, registry = poste
+    assert recevoir(note("a"))[0]["verdict"] == "deposited"
+    shutil.move(str(registry.get("base-p").root), str(tmp_path / "base-p-ailleurs"))
+    modele.rend((1, "base-r"))
+    nommee, sans = recevoir(note("a", base="base-r"), note("a", base=None))
+    assert nommee["code"] == sans["code"] == "base-indisponible"
+    assert nommee["verdict"] == sans["verdict"] == "failed"
+    assert _en_attente(registry, "base-r") == []
+    assert modele.appels() == []
+
+
 def test_plafond_compte_les_depots_seulement(poste, recevoir):
     hub_root, _ = poste
     _reglage(hub_root, **{"receive-max-notes": 2})
