@@ -95,6 +95,14 @@ mode équipe (identité vérifiée par un proxy, visibilité et droit de propose
 personne) est **spécifié (rév. 4.9) mais pas codé** : n'y compte pas, et
 `submitted_by` reste déclaratif partout.
 
+## Ce qui arrive par un canal de l'opérateur
+
+L'opérateur peut brancher sur le hub un canal où des sessions laissent des notes
+sans l'atteindre (`okf-hub receive`, rév. 4.11). Chaque note y devient une
+proposition ordinaire dans une base partagée, en attente de la même revue. Elle
+porte en plus `authenticated-by`, l'émetteur que le canal a authentifié, et
+`received-from`, sa clé dans le canal. `kb_propose` n'écrit jamais ces champs.
+
 ## La frontière, et pourquoi elle ne souffre pas d'exception
 
 **Tu ne modifies jamais un corpus directement.** Pas même pour une coquille

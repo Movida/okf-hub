@@ -79,6 +79,9 @@ src/okf_hub/
 │                   d'une suite de plans (reprenable, `--checks`, rév. 4.4), et
 │                   `verify` : plans rejoués sur une copie jetable du hub, puis
 │                   contrôles déclarés par la base (rév. 4.3).
+├── reception.py    `okf-hub receive` (rév. 4.11, § 4.6.f) : notes d'un canal de
+│                   l'opérateur → propositions des bases partagées. Forme,
+│                   gardes de publication.py, choix de la base, verdicts.
 ├── confidentialite.py  Termes privés et dépôts publics (rév. 4.4) : un calcul,
 │                   trois usages — refus de kb_propose, hooks .githooks/, test
 │                   de neutralité.
@@ -1186,6 +1189,26 @@ Le mode équipe et la boîte de dépôt de la réplique suivent.
 
 ---
 
+## 6 terdecies. Décisions d'implémentation de la rév. 4.11 — recevoir d'un canal
+
+Origine : décision du propriétaire du 27/12/2026 (spec § 4.6.f). Module
+`reception.py`, commande `okf-hub --scope shared receive`.
+
+| Point | Décision | Motif |
+|---|---|---|
+| Écriture | `propose_tool.deposer(base, fields)`, extrait de `run` ; `kb_propose` et `receive` l'appellent | Un seul endroit écrit une proposition. `authenticated_by` et `received_from` n'y entrent que par `fields`, que `valider` ne recopie jamais des arguments d'un outil : une session ne peut pas les poser. |
+| Ce que lisent les gardes | Le fichier rendu et le message de commit, puis chaque valeur telle que reçue | Contrôler les champs un à un laissait passer ce que la mise en forme crée : un sujet coupé à 60 caractères peut finir sur un nom de base privée. Les valeurs brutes en plus : l'échappement YAML peut couper un secret. |
+| Champ `base` | Hors de la garde des termes privés | Y répondre `confidentiel` dirait qu'une base privée de ce nom existe ; elle a la réponse d'une base absente. |
+| Pannes et refus | `refused` seulement si rejouer ne changerait rien ; base partagée illisible, modèle muet, choix hors liste, `key` ou `from` invalides : `failed` | L'appelant retire du canal une note refusée : un refus prononcé sur une panne la perdrait. |
+| Aucune base partagée lisible | Sortie 2, aucun verdict | Une configuration fautive ne doit pas refuser tout un canal. |
+| Rejeu | Index des `received-from`, relu à chaque passage, sous `base_lock(<racine du hub>)` | Aucun état à côté de git. Le verrou de base ne suffit pas : deux passages pourraient ranger la même note dans deux bases. Il se prend toujours avant un verrou de base. |
+| Plafond | Compte les dépôts ; borne aussi le lot confié au modèle | Des notes bloquées en tête n'affament pas la suite. |
+| Appel du modèle | `claude -p --tools "" --setting-sources "" --strict-mcp-config --no-session-persistence --output-format json --json-schema …`, consigne sur l'entrée standard, dans un dossier vide | Aucun outil, aucun réglage ni `CLAUDE.md` de l'opérateur, aucune note gardée dans l'historique des sessions. Une option inconnue du `claude` installé le fait échouer : les notes attendent. 2 000 caractères par note suffisent à dire son sujet. |
+
+**Aucun écart assumé** : la rév. 4.11 de la spec décrit ce qui est fait.
+
+---
+
 ## 7. Traçabilité — exigence de test → test
 
 La spec liste des tests obligatoires par jalon (§ 10.2). Table de correspondance,
@@ -1425,6 +1448,19 @@ pour vérifier la couverture sans relire la suite.
 | § 4.4.c, § 4.6.d — la cible d'un lien repointé est un répertoire qui a changé | `test_une_cible_de_lien_changee_leve_le_cooldown` |
 | § 4.4.c — un appelant retenu attend le parcours en cours | `test_un_appelant_retenu_attend_le_parcours_en_cours` |
 | § 4.4.f — un autre appelant voit, dans le cooldown, la base que le premier a réclamée trop tôt | `test_une_base_arrivee_est_vue_par_un_autre_appelant_dans_le_cooldown`, `test_kb_hub_rescan_est_offert_en_mode_local` |
+
+### rév. 4.11 — recevoir d'un canal
+
+| Exigence (§ 4.6.f) | Test (`tests/test_reception.py`) |
+|---|---|
+| Une proposition au format § 6.1, un commit par note, verdicts dans l'ordre | `test_note_deposee_en_un_commit`, `test_un_commit_par_note_et_ordre_des_verdicts`, `test_sujet_absent_tire_de_l_affirmation` |
+| Rejeu sans doublon, tous statuts ; `sources` ne compte pas ; un passage à la fois | `test_rejouer_ne_double_pas`, `test_note_deja_resolue_n_est_pas_redeposee`, `test_cle_citee_dans_les_sources_ne_compte_pas`, `test_deux_receptions_ne_se_croisent_pas` |
+| Refus avant toute écriture, sans recopier la valeur ni le terme | `test_refus_avant_toute_ecriture`, `test_troncature_du_sujet_controlee_aussi`, `test_ce_qui_est_recu_passe_les_gardes_de_publish` |
+| Bases partagées seulement ; privée et absente indiscernables ; publique exclue | `test_perimetre_partage_exige`, `test_base_privee_indiscernable_d_une_absente`, `test_base_publique_ne_recoit_pas` |
+| Pannes : la note attend, les suivantes passent, rien ne reste à moitié écrit | `test_faute_du_canal_n_est_pas_un_refus`, `test_commit_en_echec_ne_laisse_rien_et_n_arrete_pas_la_suite`, `test_base_partagee_illisible_fait_attendre`, `test_aucune_base_partagee_arrete_sans_refuser` |
+| Choix de la base : aucun modèle pour rien, un appel sans outil, réponse vérifiée | `test_aucun_modele_quand_toutes_nomment_leur_base`, `test_un_seul_appel_sans_outil_pour_toutes`, `test_note_refusee_ou_deja_recue_jamais_montree_au_modele`, `test_reponse_hors_liste_ou_manquante_fait_attendre`, `test_modele_en_panne_n_arrete_pas_les_notes_nommees`, `test_vrai_claude_sans_outil_rend_le_choix` (si `claude` est installé) |
+| Plafond | `test_plafond_compte_les_depots_seulement`, `test_appel_borne_par_le_plafond`, `test_plafond_invalide_refuse_au_chargement` |
+| § 5.5, § 6.2 : identité jamais posée par une session, gardée à la réconciliation et à la résolution, consultable | `test_kb_propose_ne_peut_pas_poser_l_identite`, `test_reconciliation_garde_l_identite`, `test_note_deja_resolue_n_est_pas_redeposee`, `test_consultation_et_inventaire_montrent_l_identite` |
 
 Exécution :
 

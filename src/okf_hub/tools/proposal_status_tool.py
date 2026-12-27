@@ -183,6 +183,7 @@ def _render(entry: Entry) -> str:
     lines.append(
         f"soumise : {entry.submitted_at or '(date inconnue)'} "
         f"par {entry.submitted_by or '(contributeur non renseigné)'}"
+        + (f" | authenticated-by : {fm['authenticated-by']}" if fm.get("authenticated-by") else "")
     )
 
     if entry.status == "pending":

@@ -5,6 +5,27 @@ Le projet suit la version de la spécification qu'il implémente : `bundle-spec 
 
 ## [Non publié]
 
+### Ajouté — recevoir des notes d'un canal (rév. 4.11, § 4.6.f)
+
+- **`okf-hub --scope shared receive`** : une note JSON par ligne sur l'entrée, un
+  verdict par note sur la sortie (`deposited`, `already`, `refused`, `failed`).
+  Un script de l'opérateur y branche sa file ou son courrier ; le hub ne connaît
+  pas le canal. Gardes de `publish` avant tout commit, un commit par note, bases
+  partagées seulement.
+- Une note qui ne nomme pas sa base est rangée par un appel à `claude`, un seul
+  pour toutes, sans outil, dont la réponse est vérifiée contre la liste.
+- Une note rejouée ne crée rien : sa clé est dans la proposition
+  (`received-from`), cherchée en attente, acceptée et rejetée.
+- `receive-max-notes` (défaut 20) borne les dépôts d'un passage.
+- `authenticated-by` (spécifié en rév. 4.9) est écrit par cette commande, rendu
+  par `kb_proposal_status` et `okf-review inventory`, et repris en trailer
+  `Authenticated-By:` au dépôt, à la réconciliation et à la résolution.
+
+### Corrigé — un dépôt en échec ne laisse plus de fichier
+
+- `kb_propose` : quand le commit échoue, le fichier de la proposition est retiré.
+  Il restait dans `pending/`, et une nouvelle tentative le doublait.
+
 ### Sécurité — okf-ranger confiné à la base partagée qu'il range
 
 - La session lancée sur une base de `shared-bases` ne lit plus que cette base, la

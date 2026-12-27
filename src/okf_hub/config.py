@@ -71,6 +71,9 @@ DEFAULT_PUBLISH_REMOTE = "replica"
 DEFAULT_RANGER_MIN_PENDING = 5
 DEFAULT_RANGER_MAX_WAIT_HOURS = 24
 
+#: Propositions déposées au plus par un passage de `okf-hub receive` (§ 4.6.f).
+DEFAULT_RECEIVE_MAX_NOTES = 20
+
 #: Périmètres d'une instance (§ 4.6.b, rév. 4.8). Sans périmètre, une instance
 #: voit toutes les bases, comme avant la rév. 4.8.
 SCOPE_SHARED = "shared"
@@ -106,6 +109,9 @@ class HubConfig:
     ranger_max_wait_hours: int = DEFAULT_RANGER_MAX_WAIT_HOURS
     """… ou si la plus ancienne attend depuis ce nombre d'heures (clés locales
     `ranger-min-pending`, `ranger-max-wait-hours`)."""
+    receive_max_notes: int = DEFAULT_RECEIVE_MAX_NOTES
+    """Dépôts au plus par passage de `okf-hub receive` (clé locale
+    `receive-max-notes`) ; le reste attend le suivant."""
     publish_remote: str = DEFAULT_PUBLISH_REMOTE
     """Remote git de la réplique, dans chaque base partagée (§ 4.6.c)."""
     secret_patterns: tuple[str, ...] = ()
@@ -177,6 +183,7 @@ class HubConfig:
             agent_review=_liste(raw, "agent-review", path),
             ranger_min_pending=_entier(raw, "ranger-min-pending", DEFAULT_RANGER_MIN_PENDING, path),
             ranger_max_wait_hours=_entier(raw, "ranger-max-wait-hours", DEFAULT_RANGER_MAX_WAIT_HOURS, path),
+            receive_max_notes=_entier(raw, "receive-max-notes", DEFAULT_RECEIVE_MAX_NOTES, path),
             publish_remote=_remote(raw, path),
             secret_patterns=_motifs(raw, path),
             replica=raw.get("replica"),

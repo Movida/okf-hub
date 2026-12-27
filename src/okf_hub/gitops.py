@@ -116,6 +116,11 @@ def has_head(repo: Path) -> bool:
     return proc.returncode == 0
 
 
+def tete(repo: Path) -> str | None:
+    """SHA de HEAD ; `None` dans un dépôt sans commit."""
+    return git_output(repo, ["rev-parse", "HEAD"]).strip() if has_head(repo) else None
+
+
 def build_message(subject: str, trailers: list[tuple[str, str]]) -> str:
     """Assemble sujet et trailers.
 

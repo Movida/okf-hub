@@ -129,6 +129,11 @@ propositions dans une boîte que l'opérateur relève, et les signer de l'identi
 de l'appelant. **Rien de cela n'est codé** : aujourd'hui, une réplique ne reçoit
 aucune proposition.
 
+La voie indiquée peut être un canal où tu laisses une note : une affirmation et
+au moins une source, sans avoir à choisir la base (rév. 4.11). Une note qui porte
+un secret ou un terme privé, ou qu'aucune base partagée ne couvre, est refusée
+avec son motif ; les autres deviennent des propositions, revues comme la tienne.
+
 ## Après le dépôt
 
 **Rien n'est intégré.** Le corpus n'a pas bougé. Ta proposition attend une revue,

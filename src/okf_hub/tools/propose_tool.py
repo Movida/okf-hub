@@ -134,7 +134,7 @@ def _no_newline(value: str, field: str) -> str:
     return value
 
 
-def _validate(arguments: dict) -> dict:
+def valider(arguments: dict) -> dict:
     ptype = require_str(arguments, "type")
     if ptype not in TYPES:
         raise ToolError(INVALID_INPUT, f"type '{ptype}' invalide (attendu : {', '.join(TYPES)})")
@@ -244,6 +244,8 @@ def render_proposal(fields: dict, prop_id: str, submitted_at: str) -> str:
     frontmatter = {
         "id": prop_id,
         "submitted-by": fields["submitted_by"],
+        **({"authenticated-by": fields["authenticated_by"]} if "authenticated_by" in fields else {}),
+        **({"received-from": fields["received_from"]} if "received_from" in fields else {}),
         "submitted-at": submitted_at,
         "type": fields["type"],
         "concerns": fields["concerns"],
@@ -325,11 +327,29 @@ def _refuser_termes_prives(registry: Registry, base: Base, fields: dict) -> None
         )
 
 
-def run(registry: Registry, arguments: dict) -> str:
-    base = registry.get(require_str(arguments, "base"))
-    fields = _validate(arguments)
-    _refuser_termes_prives(registry, base, fields)
+def message_depot(fields: dict, prop_id: str) -> str:
+    """Message du commit de soumission (§ 5.5.4)."""
+    # `rstrip` : git dépouille lui-même les blancs de fin du sujet, autant
+    # que le message écrit corresponde à ce que `git log` restituera.
+    subject = (
+        f"proposal: {prop_id} ({fields['type']}) — "
+        f"{fields['concerns'][:SUBJECT_CONCERNS_MAX].rstrip()}"
+    )
+    trailers = [("Submitted-By", fields["submitted_by"])]
+    if "received_from" in fields:
+        subject += " (received)"
+    if "authenticated_by" in fields:
+        trailers.append(("Authenticated-By", fields["authenticated_by"]))
+    return gitops.build_message(subject, trailers)
 
+
+def deposer(base: Base, fields: dict) -> str:
+    """Écrit et commite une proposition déjà validée ; retourne son id.
+
+    `authenticated_by` et `received_from`, dans `fields`, ne viennent que de la
+    réception d'un canal de l'opérateur (§ 4.6.f) : `kb_propose` ne les pose
+    jamais, une session ne peut pas les choisir (§ 5.5).
+    """
     now = datetime.now(timezone.utc)
     submitted_at = now.strftime("%Y-%m-%dT%H:%M:%SZ")
     day = now.strftime("%Y-%m-%d")
@@ -347,14 +367,23 @@ def run(registry: Registry, arguments: dict) -> str:
         except OSError as exc:
             raise ToolError(IO_ERROR, f"écriture de la proposition impossible : {exc}") from exc
 
-        # `rstrip` : git dépouille lui-même les blancs de fin du sujet, autant
-        # que le message écrit corresponde à ce que `git log` restituera.
-        subject = (
-            f"proposal: {prop_id} ({fields['type']}) — "
-            f"{fields['concerns'][:SUBJECT_CONCERNS_MAX].rstrip()}"
-        )
-        message = gitops.build_message(subject, [("Submitted-By", fields["submitted_by"])])
-        gitops.commit_paths(base.root, [target] + keepers, message)
+        tete = gitops.tete(base.root)
+        try:
+            gitops.commit_paths(base.root, [target] + keepers, message_depot(fields, prop_id))
+        except BaseException:
+            # Un dépôt annoncé en échec n'en laisse pas un à moitié fait : non
+            # commité, le fichier passerait pour reçu au passage suivant.
+            if gitops.tete(base.root) == tete:
+                target.unlink(missing_ok=True)
+            raise
+    return prop_id
+
+
+def run(registry: Registry, arguments: dict) -> str:
+    base = registry.get(require_str(arguments, "base"))
+    fields = valider(arguments)
+    _refuser_termes_prives(registry, base, fields)
+    prop_id = deposer(base, fields)
 
     rel = f"{PENDING_SUBDIR}/{prop_id}.md"
     return (

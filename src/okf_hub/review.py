@@ -72,6 +72,15 @@ class Proposal:
         return str(self.frontmatter.get("submitted-by") or "")
 
     @property
+    def trailers_identite(self) -> list[tuple[str, str]]:
+        """Qui l'a déposée : la valeur déclarée, puis l'identité vérifiée si elle
+        en porte une (§ 6.2)."""
+        trailers = [("Submitted-By", _one_line(self.submitted_by))]
+        if self.frontmatter.get("authenticated-by"):
+            trailers.append(("Authenticated-By", _one_line(self.frontmatter["authenticated-by"])))
+        return trailers
+
+    @property
     def concerns(self) -> str:
         return str(self.frontmatter.get("concerns") or "")
 
@@ -164,9 +173,7 @@ def reconcile(base: Base, apply: bool) -> ReconcileReport:
                 f"proposal: {prop.id} ({prop.frontmatter.get('type', 'observation')}) — "
                 f"{prop.concerns[:SUMMARY_MAX].rstrip()} (recovered)"
             )
-            message = gitops.build_message(
-                subject, [("Submitted-By", _one_line(prop.submitted_by))]
-            )
+            message = gitops.build_message(subject, prop.trailers_identite)
             gitops.commit_paths(base.root, [prop.path], message)
         report.recovered.append(prop.id)
         hublog.info(f"proposition récupérée : {prop.id}")
@@ -479,7 +486,7 @@ def apply_plan(base: Base, plan: Plan) -> str:
         trailers: list[tuple[str, str]] = []
         for res in plan.resolutions:
             trailers.append(("Proposal", res.id))
-            trailers.append(("Submitted-By", _one_line(index[res.id].submitted_by)))
+            trailers += index[res.id].trailers_identite
         trailers.append(("Reviewed-By", plan.reviewed_by))
         message = gitops.build_message(build_subject(plan), trailers)
 
@@ -488,7 +495,7 @@ def apply_plan(base: Base, plan: Plan) -> str:
             prop = index[res.id]
             touches += [prop.path, _destination(base, prop, res)]
         avant = {p: p.read_bytes() if p.is_file() else None for p in touches}
-        tete = _tete(base)
+        tete = gitops.tete(base.root)
         try:
             for cible, contenu in planifie.items():
                 cible.parent.mkdir(parents=True, exist_ok=True)
@@ -505,15 +512,9 @@ def apply_plan(base: Base, plan: Plan) -> str:
             # Sans commit, la résolution n'a pas eu lieu : le répertoire de travail
             # revient à son état d'avant, et la même commande peut être relancée.
             # Si HEAD a bougé, le commit est passé et c'est son contenu qui vaut.
-            if _tete(base) == tete:
+            if gitops.tete(base.root) == tete:
                 _restaurer(avant)
             raise
-
-
-def _tete(base: Base) -> str | None:
-    if not gitops.has_head(base.root):
-        return None
-    return gitops.git_output(base.root, ["rev-parse", "HEAD"]).strip()
 
 
 def _restaurer(avant: dict[Path, bytes | None]) -> None:
@@ -912,6 +913,8 @@ def cmd_inventory(base: Base, full: bool) -> str:
             f"- concerns : {p.concerns}",
             f"- confidence : {p.frontmatter.get('confidence', '?')}",
             f"- submitted-by : {p.submitted_by}",
+            *([f"- authenticated-by : {_one_line(p.frontmatter['authenticated-by'])}"]
+              if p.frontmatter.get("authenticated-by") else []),
             f"- submitted-at : {p.submitted_at}",
             f"- sources : {p.frontmatter.get('sources', [])}",
         ]
