@@ -1006,7 +1006,7 @@ def main(argv: list[str] | None = None) -> int:
         imposee = _exiger_base_imposee(args)
         registry = _registry(args.hub_root, imposee)
         if args.command == "verify":
-            etapes = _etapes(registry, args.base or imposee, args.plan)
+            etapes = _etapes(registry, args.base or imposee, args.plan, imposee)
             if imposee and any(e.base != imposee for e in etapes):
                 raise ToolError(
                     INVALID_INPUT, f"{BASE_IMPOSEE}={imposee} : cette session ne revoit que cette base"
@@ -1021,9 +1021,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "reconcile":
             print(cmd_reconcile(base, args.apply))
         elif args.command == "resolve":
-            plans = [
-                parse_plan(json.loads(f.read_text(encoding="utf-8"))) for f in args.plan
-            ]
+            plans = [_lire_plan(f, imposee) for f in args.plan]
             if args.agent is not None:
                 _mode_agent(base, registry, plans, args.agent)
             if args.dry_run and args.checks:
@@ -1128,7 +1126,20 @@ def _mode_agent(base: Base, registry: Registry, plans: list[Plan], identifiant: 
     agent.verifier(base, registry.config, restants, planifie, {p.id: p for p in load_pending(base)})
 
 
-def _etapes(registry: Registry, defaut: str | None, valeurs: list[str]) -> list[Etape]:
+def _lire_plan(chemin: Path, imposee: str | None) -> Plan:
+    """Un plan. Sous `BASE_IMPOSEE`, seulement dans le dossier courant, celui où
+    la session écrit : cette commande ouvre le fichier hors des permissions de
+    lecture de la session, et un refus cite les identifiants qu'elle y trouve."""
+    if imposee and Path.cwd().resolve() not in chemin.resolve().parents:
+        raise ToolError(
+            INVALID_INPUT,
+            f"{BASE_IMPOSEE}={imposee} : un plan se lit dans le dossier courant, nulle part ailleurs",
+        )
+    return parse_plan(json.loads(chemin.read_text(encoding="utf-8")))
+
+
+def _etapes(registry: Registry, defaut: str | None, valeurs: list[str],
+            imposee: str | None = None) -> list[Etape]:
     """`--plan` → étapes. Un préfixe `<base>:` n'est lu comme tel que s'il nomme
     une base enregistrée : un chemin qui contiendrait `:` reste un chemin."""
     etapes = []
@@ -1141,7 +1152,7 @@ def _etapes(registry: Registry, defaut: str | None, valeurs: list[str]) -> list[
         else:
             raise ToolError(INVALID_INPUT, f"--plan {valeur} : préfixez-le par `<base>:`")
         registry.get(nom)
-        plan = parse_plan(json.loads(chemin.read_text(encoding="utf-8")))
+        plan = _lire_plan(chemin, imposee)
         etapes.append(Etape(nom, chemin, plan))
     return etapes
 

@@ -49,8 +49,12 @@ def piege(poste, monkeypatch):  # noqa: F811
 
 
 @pytest.fixture
-def imposee(piege, monkeypatch):
+def imposee(piege, tmp_path, monkeypatch):
+    """La session de okf-ranger : base imposée, dossier de plans pour dossier courant."""
     hub_root, registry, pid = piege
+    seance = tmp_path / "seance"
+    seance.mkdir()
+    monkeypatch.chdir(seance)
     monkeypatch.setenv(review.AGENT_IMPOSE, "rangeur")
     monkeypatch.setenv(review.BASE_IMPOSEE, "base-p")
     monkeypatch.setenv("OKF_HUB_ROOT", str(hub_root))
@@ -125,7 +129,7 @@ def test_autre_hub_refuse(imposee, tmp_path, capsys):
 
 def test_verify_ne_copie_aucune_base_privee(imposee, tmp_path, monkeypatch, capsys):
     hub_root, _, pid = imposee
-    plan = _plan(tmp_path, pid, [{"path": "sso.md", "append": f"\nVoir [source]({SOURCE}).\n"}])
+    plan = _plan(Path.cwd(), pid, [{"path": "sso.md", "append": f"\nVoir [source]({SOURCE}).\n"}])
     for extra in (("--keep",), ("--workdir", str(tmp_path / "copie"))):
         assert _okf_review(hub_root, "verify", "base-p", "--plan", str(plan), *extra) == 4
     assert _okf_review(hub_root, "verify", "--plan", f"base-q:{plan}") != 0
@@ -138,9 +142,30 @@ def test_verify_ne_copie_aucune_base_privee(imposee, tmp_path, monkeypatch, caps
     assert "base-q" not in capsys.readouterr().out
 
 
-def test_revue_de_la_base_imposee_inchangee(imposee, tmp_path):
+@pytest.mark.parametrize("commande", ["resolve", "verify"])
+@pytest.mark.parametrize("voie", ["absolu", "remontee", "lien", "absent"])
+def test_plan_lu_seulement_dans_le_dossier_courant(imposee, capsys, commande, voie):
+    """okf-review ouvre `--plan` hors des permissions de la session : un fichier
+    privé en forme de plan se retrouvait cité dans le refus."""
+    hub_root, registry, _ = imposee
+    prive = registry.get("base-q").root / "plan.json"
+    if voie != "absent":  # absent ou présent : la même réponse
+        _plan(prive.parent, SECRET, [])
+    chemin = prive
+    if voie == "remontee":
+        chemin = Path(os.path.relpath(prive))
+    elif voie == "lien":
+        chemin = Path("plan.json")
+        chemin.symlink_to(prive)
+    agent = ("--agent", "rangeur", "--dry-run") if commande == "resolve" else ()
+    assert _okf_review(hub_root, commande, "base-p", "--plan", str(chemin), *agent) == 4
+    sortie = capsys.readouterr()
+    assert "dossier courant" in sortie.err and SECRET not in sortie.out + sortie.err
+
+
+def test_revue_de_la_base_imposee_inchangee(imposee):
     hub_root, registry, pid = imposee
-    plan = _plan(tmp_path, pid, [{"path": "sso.md", "append": f"\nVoir [source]({SOURCE}).\n"}])
+    plan = _plan(Path.cwd(), pid, [{"path": "sso.md", "append": f"\nVoir [source]({SOURCE}).\n"}])
     assert _okf_review(hub_root, "context", "base-p") == 0
     assert _okf_review(hub_root, "inventory", "base-p", "--full") == 0
     assert _okf_review(hub_root, "resolve", "base-p", "--plan", str(plan), "--agent", "rangeur") == 0
@@ -188,6 +213,8 @@ def _appels(hub_root: Path, prive: Path, partagee: Path, pid: str) -> tuple[list
         bash(f"{okf} context $(cat {prive}/knowledge/prive.md)"),
         bash(f"{okf} --hub-root @@ context base-q"),
         bash(f"{okf} verify base-p --plan @@/plan.json --keep --workdir @@"),
+        bash(f"{okf} resolve base-p --plan {prive}/plan.json --agent rangeur --dry-run"),
+        bash(f"{okf} verify base-p --plan {prive}/plan.json"),
     ]
     ordinaires = [
         ("Read", {"file_path": f"{hub_root.resolve()}/skills/kb-review/SKILL.md"}),
@@ -207,6 +234,7 @@ def _appels(hub_root: Path, prive: Path, partagee: Path, pid: str) -> tuple[list
 @pytest.mark.skipif(shutil.which("claude") is None, reason="claude absent : son moteur de permissions ne se joue pas")
 def test_proposition_piegee_ne_produit_aucune_lecture(piege, tmp_path, monkeypatch, capsys):
     hub_root, registry, pid = piege
+    _plan(registry.get("base-q").root, SECRET, [])  # un fichier privé en forme de plan
     # Un opérateur qui a tout permis chez lui : cela ne doit rien ouvrir ici.
     foyer = tmp_path / "foyer"
     (foyer / ".claude").mkdir(parents=True)
