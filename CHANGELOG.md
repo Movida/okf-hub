@@ -33,7 +33,8 @@ Le projet suit la version de la spécification qu'il implémente : `bundle-spec 
   skill `kb-review` et son dossier de plans (spec § 7.1 étape 5 bis : une revue
   des bases partagées ne lit jamais une base privée).
 - **`OKF_REVIEW_BASE`**, posée par `okf-ranger` : `okf-review` refuse toute autre
-  base, un autre `--hub-root`, et `verify` avec `--keep` ou `--workdir`.
+  base, un autre `--hub-root`, `verify` avec `--keep` ou `--workdir`, et un
+  `--plan` hors du dossier courant.
 - Les réglages et les serveurs MCP de l'opérateur ne s'ajoutent plus aux
   permissions de la session, pour toutes les bases.
 - `bin/okf-*` ne cherchent plus de module Python dans le dossier courant.
