@@ -5,6 +5,17 @@ Le projet suit la version de la spécification qu'il implémente : `bundle-spec 
 
 ## [Non publié]
 
+### Sécurité — okf-ranger confiné à la base partagée qu'il range
+
+- La session lancée sur une base de `shared-bases` ne lit plus que cette base, la
+  skill `kb-review` et son dossier de plans (spec § 7.1 étape 5 bis : une revue
+  des bases partagées ne lit jamais une base privée).
+- **`OKF_REVIEW_BASE`**, posée par `okf-ranger` : `okf-review` refuse toute autre
+  base, un autre `--hub-root`, et `verify` avec `--keep` ou `--workdir`.
+- Les réglages et les serveurs MCP de l'opérateur ne s'ajoutent plus aux
+  permissions de la session, pour toutes les bases.
+- `bin/okf-*` ne cherchent plus de module Python dans le dossier courant.
+
 ### Corrigé — revue du code du 24/12
 
 - **`okf-hub catalog retire`** ne détruit plus un travail local sans le dire :

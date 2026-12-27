@@ -16,7 +16,7 @@ def test_proposition_non_vue_relance_une_session(tmp_path, monkeypatch, pendant)
     attente = racine / "pending"
     attente.mkdir(parents=True)
     (attente / "p1.md").write_text("une", encoding="utf-8")
-    config = SimpleNamespace(hub_root=tmp_path, agent_review=["b"],
+    config = SimpleNamespace(hub_root=tmp_path, agent_review=["b"], shared_bases=frozenset(),
                              ranger_min_pending=1, ranger_max_wait_hours=24)
     registre = SimpleNamespace(config=config, scan=lambda: None,
                                get=lambda nom: SimpleNamespace(root=racine))

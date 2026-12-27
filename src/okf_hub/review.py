@@ -34,7 +34,7 @@ from pathlib import Path
 import yaml
 
 from . import agent, gitops, hublog
-from .config import LOCAL_CONFIG_FILENAME, HubConfig
+from .config import LOCAL_CONFIG_FILENAME, SCOPE_SHARED, HubConfig
 from .errors import INVALID_INPUT, NOT_FOUND, ToolError
 from .frontmatter import merge_frontmatter
 from .governance import DRAFT, status_of_text
@@ -844,11 +844,16 @@ def cmd_resolve(base: Base, registry: Registry, fichiers: list[Path], plans: lis
 # --- CLI ----------------------------------------------------------------------
 
 
-def _registry(hub_root: Path | None) -> Registry:
+def _registry(hub_root: Path | None, imposee: str | None = None) -> Registry:
+    """Le registre d'une revue. Une base partagée imposée (`BASE_IMPOSEE`) le
+    limite à son niveau (§ 4.6.b) : la copie de `verify` ne porte alors aucune
+    base privée, et aucun message n'en donne le nom."""
     from .__main__ import _default_hub_root
 
     root = (hub_root or _default_hub_root()).resolve()
     config = HubConfig.load(root)
+    if imposee in config.shared_bases:
+        config = config.with_scope(SCOPE_SHARED)
     hublog.configure(config.log_file, echo_stderr=False)
     reg = Registry(config)
     reg.scan()
@@ -995,12 +1000,15 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         _exiger_agent_impose(args)
-        registry = _registry(args.hub_root)
+        imposee = _exiger_base_imposee(args)
+        registry = _registry(args.hub_root, imposee)
         if args.command == "verify":
-            return cmd_verify(
-                registry, _etapes(registry, args.base, args.plan),
-                args.each, args.keep, args.workdir,
-            )
+            etapes = _etapes(registry, args.base or imposee, args.plan)
+            if imposee and any(e.base != imposee for e in etapes):
+                raise ToolError(
+                    INVALID_INPUT, f"{BASE_IMPOSEE}={imposee} : cette session ne revoit que cette base"
+                )
+            return cmd_verify(registry, etapes, args.each, args.keep, args.workdir)
         base = registry.get(args.base)
 
         if args.command == "context":
@@ -1057,6 +1065,11 @@ def main(argv: list[str] | None = None) -> int:
 #: qu'en mode agent, sous l'identifiant imposé, et ne réconcilie rien.
 AGENT_IMPOSE = "OKF_REVIEW_AGENT"
 
+#: Posée avec elle : la seule base que cette session puisse nommer (§ 7.1 étape
+#: 5 bis). Sans elle, la permission « exécuter okf-review » ouvrirait toutes les
+#: bases du hub à une proposition qui demanderait d'en lire une autre.
+BASE_IMPOSEE = "OKF_REVIEW_BASE"
+
 
 def _exiger_agent_impose(args) -> None:
     impose = os.environ.get(AGENT_IMPOSE)
@@ -1070,6 +1083,31 @@ def _exiger_agent_impose(args) -> None:
         )
     if args.command == "reconcile" and args.apply:
         raise ToolError(INVALID_INPUT, f"{AGENT_IMPOSE}={impose} : reconcile --apply attend un humain")
+
+
+def _exiger_base_imposee(args) -> str | None:
+    """La base imposée, après avoir refusé tout ce qui en ferait lire une autre.
+
+    Vérifié avant d'ouvrir le registre : une base refusée ne doit pas se
+    distinguer d'une base absente, ni l'erreur lister celles du hub.
+    """
+    imposee = os.environ.get(BASE_IMPOSEE)
+    if not imposee:
+        return None
+    refus = f"{BASE_IMPOSEE}={imposee} : cette session ne revoit que cette base"
+    # Un `--hub-root` de plus, sur la ligne de commande, l'emporte sur celui de
+    # bin/okf-review : la session écrirait sa propre configuration du hub.
+    attendue = os.environ.get("OKF_HUB_ROOT")
+    if args.hub_root is not None and (
+        not attendue or args.hub_root.resolve() != Path(attendue).resolve()
+    ):
+        raise ToolError(INVALID_INPUT, f"{refus}, dans son hub (--hub-root refusé)")
+    if (args.base or imposee) != imposee:
+        raise ToolError(INVALID_INPUT, refus)
+    if args.command == "verify" and (args.keep or args.workdir is not None):
+        # La copie jetable porte les bases voisines : jamais là où la session lit.
+        raise ToolError(INVALID_INPUT, f"{refus} : verify sans --keep ni --workdir")
+    return imposee
 
 
 def _mode_agent(base: Base, registry: Registry, plans: list[Plan], identifiant: str) -> None:

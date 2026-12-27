@@ -26,4 +26,4 @@ else
 fi
 
 OKF_HUB_ROOT="$HUB_ROOT" PYTHONPATH="$HUB_ROOT/src${PYTHONPATH:+:$PYTHONPATH}" \
-    exec "$PY" -m okf_hub.review --hub-root "$HUB_ROOT" "$@"
+    exec "$PY" -P -m okf_hub.review --hub-root "$HUB_ROOT" "$@"
