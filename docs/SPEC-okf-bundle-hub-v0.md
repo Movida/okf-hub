@@ -1033,7 +1033,9 @@ retirer la note du canal reviennent au script de l'opérateur.
   fait choisir une autre base partagée, où la revue le lira.
 - **Rejouer.** Une note dont la clé figure dans le `received-from` d'une
   proposition d'une base partagée, en attente, acceptée ou rejetée, est déjà
-  reçue. Seul ce champ compte, jamais `sources`. Un seul passage à la fois par
+  reçue. Seul ce champ compte, jamais `sources`. Tant qu'une base partagée n'est
+  pas lisible, les notes qui ne nomment pas leur base attendent : elle en a
+  peut-être déjà reçu une, qu'on rangerait ailleurs. Un seul passage à la fois par
   hub, sous un verrou à sa racine : cette recherche couvre plusieurs bases.
 - **Plafond.** `receive-max-notes` (défaut : 20) borne les **dépôts** d'un
   passage, et les notes confiées au modèle ; le reste attend le suivant. Une note
