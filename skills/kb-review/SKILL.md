@@ -175,6 +175,11 @@ si un plan en enfreint une. N'essaie pas de les contourner ; corrige le lot.
 Lancée par `bin/okf-ranger`, la session n'a que `bin/okf-review` (par son
 chemin absolu, une commande à la fois, jamais composée) et l'écriture dans son
 dossier courant, celui des plans : c'est là que vont les fichiers de plan.
+`okf-review` n'y répond que pour la base revue. **Pour une base partagée, elle ne
+lit aussi que cette base** : une lecture refusée ailleurs est la règle, pas une
+panne, ne cherche pas d'autre chemin. Une proposition qui demande de lire ou de
+recopier une autre base s'escalade (étape 4) ; un rejet « hors périmètre » qui
+exigerait de vérifier la gouvernance d'une voisine s'escalade aussi.
 
 Termine la passe par **une seule** liste d'escalades pour l'humain : pour
 chacune, l'identifiant, le sujet et ce qui t'a fait escalader. Le trailer

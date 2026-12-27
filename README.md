@@ -716,11 +716,12 @@ moins `ranger-min-pending` propositions (5 par défaut), ou une qui attend depui
 (sauf si la dernière session a déjà laissé ces mêmes propositions à l'humain,
 sous les mêmes règles : il le dit et n'en rejoue pas)
 lance une session
-`claude -p` qui suit la skill `kb-review`, sous des permissions qu'il fixe : elle
-lit le hub, n'exécute que `bin/okf-review` (par son chemin absolu ; une commande
-composée est refusée), n'écrit que dans un dossier de plans jetable, et
+`claude -p` qui suit la skill `kb-review`, sous des permissions qu'il fixe, sans
+vos réglages ni vos serveurs MCP : elle lit le hub — **pour une base partagée,
+cette base seulement** —, n'exécute que `bin/okf-review` (par son chemin absolu ;
+une commande composée est refusée), n'écrit que dans un dossier de plans jetable,
 `OKF_REVIEW_AGENT` lui interdit de résoudre autrement qu'en mode agent sous cet
-identifiant, ou de réconcilier. Il donne pour chaque base le nombre de
+identifiant, ou de réconcilier, et `OKF_REVIEW_BASE` de nommer une autre base. Il donne pour chaque base le nombre de
 propositions en attente avant et après, la durée, et la liste des escalades.
 
 ## Limitations v0 assumées

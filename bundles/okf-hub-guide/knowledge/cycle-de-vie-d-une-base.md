@@ -131,7 +131,8 @@ Une base aux deux clés du mode agent (voir `roles-et-ecriture.md`) se revoit
 sans confirmation humaine : `okf-ranger`, lancé par une tâche planifiée, ouvre
 une session pour chaque base qui a des propositions en attente, et pour celles-là
 seulement, une fois le seuil de l'opérateur atteint (par défaut cinq
-propositions, ou une attente de vingt-quatre heures). L'outil borne ce qu'elle peut intégrer ; le reste attend l'humain.
+propositions, ou une attente de vingt-quatre heures). Pour une base partagée, cette
+session ne lit que la base qu'elle range. L'outil borne ce qu'elle peut intégrer ; le reste attend l'humain.
 La réconciliation, elle, reste un geste humain : le mode agent la refuse.
 
 Le commit d'une résolution a pour auteur le relecteur, humain ou

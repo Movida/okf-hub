@@ -67,7 +67,7 @@ TIMEOUT=${OKF_LOCK_TIMEOUT:-15}
 # .git/info/exclude s'ils manquent.
 LOCKFILE=$(
     OKF_HUB_ROOT="$HUB_ROOT" PYTHONPATH="$HUB_ROOT/src${PYTHONPATH:+:$PYTHONPATH}" \
-        "$PY" -m okf_hub.resolve "$BASE" --what lock --hub-root "$HUB_ROOT"
+        "$PY" -P -m okf_hub.resolve "$BASE" --what lock --hub-root "$HUB_ROOT"
 ) || exit $?
 
 # flock(1) libère le verrou à la fin de la commande, et de toute façon à la mort

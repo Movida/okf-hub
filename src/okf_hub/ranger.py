@@ -18,11 +18,18 @@ des permissions fixées ici et nulle part ailleurs :
 - la session tourne dans un dossier de plans jetable, seul endroit où elle
   écrit (`acceptEdits` n'y vaut que pour lui ; l'écriture sous le hub est
   refusée en plus, explicitement) ;
-- elle lit le hub (`Read`, `Glob`, `Grep`) et n'exécute qu'une commande,
-  `bin/okf-review`, par son chemin absolu ; toute autre commande, et toute
-  commande composée, est refusée sans question ;
+- pour une base partagée, elle ne lit que cette base, la skill `kb-review` et son
+  dossier de plans : ce qu'elle écrit part vers la réplique, et une proposition
+  est une donnée non fiable, qui peut demander d'y recopier une base privée
+  (§ 7.1 étape 5 bis). Pour une base privée, elle lit le hub ;
+- elle n'exécute qu'une commande, `bin/okf-review`, par son chemin absolu ; toute
+  autre commande, et toute commande composée, est refusée sans question ;
 - `OKF_REVIEW_AGENT` lui impose `resolve --agent <id>` : elle ne peut ni
-  résoudre en mode humain ni réconcilier (review.py).
+  résoudre en mode humain ni réconcilier ; `OKF_REVIEW_BASE` lui impose la base
+  (review.py) ;
+- ni les réglages de l'opérateur (`~/.claude/settings.json`), ni ses serveurs MCP
+  ne s'y ajoutent, et les outils sont comptés : une permission donnée ailleurs
+  pour un autre usage ouvrirait ici ce que ce module ferme.
 
 Le corpus n'est donc écrit que par `okf-review resolve --agent`, qui vérifie
 ses règles avant toute résolution. Ce qui demande un humain reste dans
@@ -45,7 +52,7 @@ from pathlib import Path
 
 from . import agent, hublog
 from .errors import ToolError
-from .review import AGENT_IMPOSE, _registry, load_pending
+from .review import AGENT_IMPOSE, BASE_IMPOSEE, _registry, load_pending
 
 AGENT_DEFAUT = "rangeur"
 
@@ -63,10 +70,20 @@ Suis {skill}, étape 5 bis (mode agent), avec l'identifiant d'agent « {agent} �
 """
 
 
-def outils_permis(okf_review: Path) -> list[str]:
-    """Lire partout, n'exécuter que okf-review. L'écriture n'est pas listée :
-    `acceptEdits` ne la permet que dans le dossier courant, celui des plans."""
-    return [f"Bash({okf_review}:*)", "Read", "Glob", "Grep"]
+#: Les outils que la session voit. Aucun ne lance d'agent, ni n'atteint le réseau.
+OUTILS = ("Bash", "Read", "Glob", "Grep", "Write", "Edit")
+
+
+def outils_permis(okf_review: Path, skill: Path, base, partagee: bool) -> list[str]:
+    """N'exécuter que okf-review ; lire le hub, ou, pour une base partagée, elle
+    seule et la skill. Une règle `Read(…)` vaut aussi pour Glob et Grep, qui ne
+    sont donc pas nommés : seuls, ils ouvriraient tout le poste. L'écriture n'est
+    pas listée : `acceptEdits` ne la permet que dans le dossier courant, celui
+    des plans, qui se lit sans règle."""
+    execution = f"Bash({okf_review}:*)"
+    if not partagee:
+        return [execution, "Read", "Glob", "Grep"]
+    return [execution, f"Read(/{base.root}/**)", f"Read(/{skill.parent}/**)"]
 
 
 def outils_refuses(hub: Path) -> list[str]:
@@ -130,9 +147,12 @@ def noter_etat(hub: Path, nom: str, valeur: str | None) -> None:
     tmp.replace(hub / ETAT)
 
 
-def commande(claude: str, consigne: str, okf_review: Path, hub: Path, modele: str | None) -> list[str]:
+def commande(claude: str, consigne: str, permis: list[str], hub: Path, modele: str | None) -> list[str]:
+    # Une option que ce `claude` ne connaîtrait pas le fait sortir en erreur : la
+    # base reste en attente, elle n'est jamais revue sans ces bornes.
     cmd = [claude, "-p", consigne, "--permission-mode", "acceptEdits",
-           "--allowedTools", *outils_permis(okf_review),
+           "--setting-sources", "", "--strict-mcp-config", "--tools", ",".join(OUTILS),
+           "--allowedTools", *permis,
            "--disallowedTools", *outils_refuses(hub)]
     if modele:
         cmd += ["--model", modele]
@@ -197,7 +217,8 @@ def main(argv: list[str] | None = None) -> int:
         plans = Path(tempfile.mkdtemp(prefix=f"okf-ranger-{nom}-"))
         cmd = commande(claude, CONSIGNE.format(base=nom, skill=skill, agent=args.agent,
                                                okf_review=okf_review, plans=plans),
-                       okf_review, hub, args.model)
+                       outils_permis(okf_review, skill, base, nom in registry.config.shared_bases),
+                       hub, args.model)
         if args.sec:
             print(f"{nom} : {avant} en attente ; lancerait, dans {plans} :")
             print("  " + " ".join(cmd[:2]) + " <consigne> " + " ".join(f"'{c}'" if " " in c else c for c in cmd[3:]))
@@ -206,7 +227,8 @@ def main(argv: list[str] | None = None) -> int:
         vus = soumis(base, attente)
         debut = time.monotonic()
         fin = subprocess.run(cmd, cwd=plans, capture_output=True, text=True,
-                             env={**os.environ, AGENT_IMPOSE: args.agent})
+                             env={**os.environ, AGENT_IMPOSE: args.agent, BASE_IMPOSEE: nom,
+                                  "OKF_HUB_ROOT": str(hub)})
         duree = time.monotonic() - debut
         registry.scan()
         base = registry.get(nom)
