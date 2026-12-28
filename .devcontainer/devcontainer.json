@@ -34,7 +34,13 @@
 
     "postCreateCommand": "bash .devcontainer/post-create.sh",
 
+    // IDENTIFIANTS DU POSTE : VS Code transmet d'office au conteneur l'agent SSH
+    // et le relais d'identifiants git de l'hôte. Ils ouvriraient tous les dépôts
+    // de l'opérateur, et rendraient vaines les deploy keys ci-dessus. Les deux
+    // réglages (SSH_AUTH_SOCK vide ici, gitCredentialHelperConfigLocation à
+    // « none » plus bas) les coupent ; tests/test_devcontainer.py les garde.
     "remoteEnv": {
+        "SSH_AUTH_SOCK": "",
         "OKF_HUB_ROOT": "${containerWorkspaceFolder}",
         "OKF_HUB_PYTHON": "${containerWorkspaceFolder}/.venv/bin/python",
         "PATH": "${containerWorkspaceFolder}/bin:${containerEnv:PATH}"
@@ -47,6 +53,7 @@
                 "redhat.vscode-yaml"
             ],
             "settings": {
+                "dev.containers.gitCredentialHelperConfigLocation": "none",
                 "python.defaultInterpreterPath": "${containerWorkspaceFolder}/.venv/bin/python",
                 "files.encoding": "utf8"
             }
