@@ -3,6 +3,10 @@
 Historique des changements du corpus, groupé par date (convention OKF § 9), le
 plus récent en premier. Le gestionnaire y ajoute une ligne à chaque intégration.
 
+## 2026-12-29
+
+* **Proposer** : un rejet porte un code en plus de son motif (rév. 4.12).
+
 ## 2026-12-27
 
 * **Cycle de vie** : la session d'`okf-ranger` ne lit que la base qu'elle range,

@@ -203,6 +203,9 @@ def _render(entry: Entry) -> str:
         else:
             lines.append("integrated-into : (non renseigné)")
     else:
+        # Absent des rejets d'avant la rév. 4.12.
+        if fm.get("rejection-code"):
+            lines.append(f"rejection-code : {truncate_chars(str(fm['rejection-code']), CONCERNS_DISPLAY_MAX)}")
         reason = str(fm.get("rejection-reason") or "").strip()
         lines.append(
             "rejection-reason : "

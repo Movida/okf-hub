@@ -59,7 +59,7 @@ def _plan(tmp_path, pid, edits, nom="plan.json", resolution="accepted", into=("s
     if resolution == "accepted":
         res["integrated_into"] = list(into)
     else:
-        res["reason"] = "hors périmètre"
+        res |= {"code": "hors-perimetre", "reason": "hors périmètre"}
     chemin.write_text(json.dumps({
         "summary": "reconnexion SSO", "reviewed_by": "ignoré en mode agent",
         "resolutions": [res], "edits": edits,

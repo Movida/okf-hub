@@ -25,7 +25,7 @@
       {% if statut != 'pending' %}
       <td><span class="statut {{ e.status }}">{{ libelles.LIBELLES_STATUT[e.status] }}</span></td>
       <td>{% if fm.get('resolved-at') %}{{ fm.get('resolved-at')|quand }}{% endif %}
-        {% if fm.get('rejection-reason') %}<br>{{ fm.get('rejection-reason')|string|truncate(200) }}{% endif %}
+        {% if fm.get('rejection-reason') %}<br>{% if fm.get('rejection-code') %}<code>{{ fm.get('rejection-code') }}</code> — {% endif %}{{ fm.get('rejection-reason')|string|truncate(200) }}{% endif %}
         {% set into = liste(fm.get('integrated-into')) %}{% if into %}<br>{% for c in into[:3] %}<a href="{{ url_doc(nom, c) }}">{{ c }}</a>{% if not loop.last %}, {% endif %}{% endfor %}{% if into|length > 3 %} <span class="note">et {{ (into|length - 3)|nb('autre') }}</span>{% endif %}{% endif %}</td>
       {% endif %}
     </tr>

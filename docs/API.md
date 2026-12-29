@@ -631,6 +631,7 @@ integrated-into : procedures/sso.md  (lisibles via kb_read)
 type : observation | concerns : bouton déplacé
 soumise : 2026-08-29T16:40:00Z par human:morva
 résolue : 2026-08-31T14:02:11Z — rejected
+rejection-code : doublon
 rejection-reason : doublon de prop-2026-08-30-a3f2, moins bien sourcé
 ```
 
@@ -802,7 +803,7 @@ rejet (`reason`) est plafonné à 500 caractères.
   "reviewed_by": "human:<qui confirme>",
   "resolutions": [
     { "id": "prop-…", "resolution": "accepted", "integrated_into": ["chemin.md"] },
-    { "id": "prop-…", "resolution": "rejected", "reason": "motif obligatoire" }
+    { "id": "prop-…", "resolution": "rejected", "code": "doublon", "reason": "motif obligatoire" }
   ],
   "edits": [
     {
@@ -814,6 +815,20 @@ rejet (`reason`) est plafonné à 500 caractères.
   ]
 }
 ```
+
+Un rejet porte un `reason` et un `code`, un seul de cette liste ; sans lui, le plan
+est refusé. Le code s'écrit dans le champ `rejection-code` de la proposition. Une
+intégration n'en porte pas.
+
+| Code de rejet | Quand |
+|---|---|
+| `doublon` | Déjà dans la base, ou dans une autre proposition |
+| `sans-source` | Aucune source vérifiable |
+| `sans-parade` | Un problème décrit sans ce qui le règle ou l'évite, là où la base le demande |
+| `secret` | Porte un secret ou une donnée confidentielle, que le motif ne recopie pas |
+| `hors-perimetre` | La gouvernance de la base ne couvre pas ce sujet |
+| `inexact` | Faux, ou périmé |
+| `autre` | Aucun des précédents : le motif dit lequel |
 
 | Champ d'édition | Effet |
 |---|---|

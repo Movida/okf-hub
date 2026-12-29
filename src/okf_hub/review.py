@@ -43,6 +43,18 @@ from .mdutil import PREAMBLE_LABEL, extract_section, parse_document, parse_headi
 from .registry import ACCEPTED_SUBDIR, PENDING_SUBDIR, REJECTED_SUBDIR, Base, Registry
 
 RESOLUTIONS = ("accepted", "rejected")
+#: Pourquoi une proposition est rejetée (§ 6.2, rév. 4.12), écrit dans son
+#: `rejection-code`. Liste fermée : un outil de l'opérateur la lit sans lire le
+#: motif, qui peut citer la proposition. En ajouter un code change la spec.
+REJECTION_CODES = {
+    "doublon": "déjà dans la base, ou dans une autre proposition",
+    "sans-source": "aucune source vérifiable",
+    "sans-parade": "un problème décrit sans ce qui le règle ou l'évite, là où la base le demande",
+    "secret": "porte un secret ou une donnée confidentielle, que le motif ne recopie pas",
+    "hors-perimetre": "la gouvernance de la base ne couvre pas ce sujet",
+    "inexact": "faux, ou périmé",
+    "autre": "aucun des précédents : le motif dit lequel",
+}
 REJECTION_REASON_MAX = 500
 SUMMARY_MAX = 60
 
@@ -195,6 +207,7 @@ class Resolution:
     id: str
     resolution: str
     integrated_into: list[str] = field(default_factory=list)
+    code: str = ""
     reason: str = ""
 
 
@@ -249,6 +262,15 @@ def parse_plan(raw: dict) -> Plan:
             # § 6.2 : un rejet porte toujours son motif — c'est la seule trace
             # que le contributeur pourra retrouver.
             raise ToolError(INVALID_INPUT, f"resolutions[{i}] : un rejet exige un motif (reason)")
+        code = item.get("code")
+        if kind == "rejected" and (not isinstance(code, str) or code not in REJECTION_CODES):
+            raise ToolError(
+                INVALID_INPUT,
+                f"resolutions[{i}] : un rejet exige un code (code), un de : "
+                + " ; ".join(f"{c} ({sens})" for c, sens in REJECTION_CODES.items()),
+            )
+        if kind == "accepted" and code is not None:
+            raise ToolError(INVALID_INPUT, f"resolutions[{i}] : code ne vaut que pour un rejet")
         if len(str(reason)) > REJECTION_REASON_MAX:
             raise ToolError(
                 INVALID_INPUT, f"resolutions[{i}].reason dépasse {REJECTION_REASON_MAX} caractères"
@@ -257,7 +279,7 @@ def parse_plan(raw: dict) -> Plan:
         if not isinstance(into, list) or not all(isinstance(p, str) for p in into):
             raise ToolError(INVALID_INPUT, f"resolutions[{i}].integrated_into : liste de chemins")
         resolutions.append(
-            Resolution(id=rid, resolution=kind, integrated_into=into, reason=str(reason))
+            Resolution(id=rid, resolution=kind, integrated_into=into, code=code or "", reason=str(reason))
         )
 
     ids = [r.id for r in resolutions]
@@ -381,8 +403,10 @@ def _resolve_proposal(base: Base, prop: Proposal, res: Resolution) -> None:
     fm["resolved-at"] = _now()
     if res.resolution == "accepted":
         fm["integrated-into"] = list(res.integrated_into)
+        fm.pop("rejection-code", None)
         fm.pop("rejection-reason", None)
     else:
+        fm["rejection-code"] = res.code
         fm["rejection-reason"] = res.reason
         fm.pop("integrated-into", None)
 

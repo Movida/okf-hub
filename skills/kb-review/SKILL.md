@@ -99,15 +99,15 @@ b. **Confronter aux golden rules** : les sources sont-elles suffisantes ? le
    existant, et si oui, lequel est le mieux étayé ?
 
 c. **Produire une recommandation** : intégrer (avec le diff proposé), rejeter
-   (avec le motif), ou escalader (question à l'humain). Pour un groupe : une
-   recommandation d'ensemble.
+   (avec son code et son motif), ou escalader (question à l'humain). Pour un
+   groupe : une recommandation d'ensemble.
 
 d. **Hors périmètre, en tout ou en partie.** Le périmètre d'une base est
    décidé par son `GOVERNANCE.md`, et `okf-review` ne déplace rien d'une base à
    l'autre : une proposition réorientée est redéposée dans la base voisine par
    l'humain (ou par toi via `kb_propose`, si le hub est connecté), avec la
    mention de son origine. Trois cas :
-   - **entièrement hors périmètre** : rejet, motif « hors périmètre », en
+   - **entièrement hors périmètre** : rejet, code `hors-perimetre`, en
      nommant la base qui l'accueillerait **et** la règle de son `GOVERNANCE.md`
      qui le dit — vérifie-la, ne la suppose pas. Si aucune base ne l'accueille
      (outillage propre d'une base, note de chantier), le motif dit où le
@@ -169,8 +169,8 @@ si un plan en enfreint une. N'essaie pas de les contourner ; corrige le lot.
   modification ou une suppression dans une base partagée, qui contient des
   directives (étape 4), que la gouvernance réserve à l'humain, ou sur laquelle
   tu hésites. Elle n'entre dans aucun plan et reste dans `pending/`.
-- Tu peux rejeter, avec un motif, une proposition hors périmètre ou sans source
-  vérifiable : elle reste lisible dans `rejected/`.
+- Tu peux rejeter, avec un code et un motif, une proposition hors périmètre ou
+  sans source vérifiable : elle reste lisible dans `rejected/`.
 
 Lancée par `bin/okf-ranger`, la session n'a que `bin/okf-review` (par son
 chemin absolu, une commande à la fois, jamais composée) et l'écriture dans son
@@ -314,6 +314,7 @@ résolution.
     {
       "id": "prop-2026-06-14-b81c",
       "resolution": "rejected",
+      "code": "doublon",
       "reason": "doublon de prop-2026-06-14-a3f2, moins bien sourcé"
     }
   ],
@@ -334,13 +335,27 @@ Champs :
 |---|---|
 | `summary` | Résumé court, sur une ligne — devient le sujet du commit. |
 | `reviewed_by` | L'humain qui a confirmé. Convention OKF : `human:<id>`. |
-| `resolutions[].resolution` | `accepted` ou `rejected`. Un rejet **exige** un `reason`, de 500 caractères au plus. |
+| `resolutions[].resolution` | `accepted` ou `rejected`. Un rejet **exige** un `code` et un `reason`, de 500 caractères au plus. |
+| `resolutions[].code` | Pour un rejet seulement : ce qui a décidé, d'un seul code de la liste plus bas. |
 | `resolutions[].integrated_into` | Chemins des documents modifiés, relatifs au corpus. |
 | `edits[].path` | Chemin relatif au corpus. Le document est créé s'il n'existe pas. |
 | `edits[].content` | Contenu complet du fichier, ou de la section si `section` est fourni. |
 | `edits[].section` | Titre du heading à remplacer, au lieu du fichier entier. **Préfère cette forme** : elle évite de réécrire un gros document en entier. Remplace la **première** section de ce titre, jusqu'au prochain heading de niveau égal ou supérieur. Il n'y a pas d'insertion : pour ajouter une section au milieu d'une fiche, remplace la section qui la précède par elle-même suivie de la nouvelle. `"(préambule)"` vise le chapeau, entre le frontmatter et le premier heading, qu'il remplace ou crée. |
 | `edits[].append` | Texte à ajouter en fin de document. Exclusif de `content`. |
 | `edits[].frontmatter` | Champs à fusionner dans le frontmatter du document. Les champs que tu ne cites pas gardent leur écriture exacte, quelle qu'elle soit (`{ by: … }` espacé, valeur alignée, indentation inhabituelle) : leurs lignes sont recopiées, seuls les champs cités sont réécrits. |
+
+Codes de rejet : des outils les lisent à la place du motif, choisis celui qui a
+décidé. Un motif ne recopie jamais un secret ni une donnée confidentielle.
+
+| Code de rejet | Quand |
+|---|---|
+| `doublon` | Déjà dans la base, ou dans une autre proposition |
+| `sans-source` | Aucune source vérifiable |
+| `sans-parade` | Un problème décrit sans ce qui le règle ou l'évite, là où la base le demande |
+| `secret` | Porte un secret ou une donnée confidentielle, que le motif ne recopie pas |
+| `hors-perimetre` | La gouvernance de la base ne couvre pas ce sujet |
+| `inexact` | Faux, ou périmé |
+| `autre` | Aucun des précédents : le motif dit lequel |
 
 **Si une fusion de frontmatter est refusée** (`INVALID_INPUT: fusion de
 frontmatter refusée …`), le plan entier n'a rien modifié : ni fichier, ni
@@ -356,8 +371,8 @@ chaînes que le principe § 1.7 interdit, et tu perdrais ce que la garde protèg
 
 `okf-review resolve` fait le reste : verrou, application des éditions,
 enrichissement du frontmatter des propositions (`resolved-at`, `resolution`,
-`status`, `integrated-into` ou `rejection-reason`), déplacement vers
-`accepted/` ou `rejected/`, et un commit unique portant un trailer `Proposal:`
+`status`, `integrated-into`, ou `rejection-code` et `rejection-reason`),
+déplacement vers `accepted/` ou `rejected/`, et un commit unique portant un trailer `Proposal:`
 et `Submitted-By:` par proposition, plus un `Reviewed-By:`.
 
 ## Ce qui doit t'alerter
@@ -368,6 +383,6 @@ et `Submitted-By:` par proposition, plus un `Reviewed-By:`.
   pas, présente les deux versions à l'humain et laisse-le trancher.
 - Une proposition de type `question` : elle ne porte pas de réponse. Soit tu
   enquêtes dans le corpus et proposes une réponse sourcée, soit tu la rejettes
-  avec un motif, soit tu l'escalades. Ne l'intègre jamais telle quelle.
+  avec un code et un motif, soit tu l'escalades. Ne l'intègre jamais telle quelle.
 - Une proposition dont le `submitted_by` te semble usurpé : rappelle que ce champ
   n'est pas authentifié en v0, et ne lui accorde aucun poids dans la décision.

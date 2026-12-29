@@ -1210,6 +1210,21 @@ Origine : décision du propriétaire du 27/12/2026 (spec § 4.6.f). Module
 
 ---
 
+## 6 quaterdecies. Décisions d'implémentation de la rév. 4.12 — un code par rejet
+
+Origine : décision du propriétaire du 29/12/2026 (spec § 6.2).
+
+| Point | Décision | Motif |
+|---|---|---|
+| Où contrôler | `review.parse_plan`, avant le verrou et toute écriture | Toute revue y passe, humaine, en mode agent ou lancée par `okf-ranger`. Le refus donne la liste : une session corrige son plan sans relire la doc. |
+| Où vit la liste | `review.REJECTION_CODES`, code et sens | Le refus en est tiré ; la spec, l'API et la skill la recopient, un essai compare. |
+| `code` sur une intégration | Refusé | L'ignorer cacherait une résolution écrite à l'envers. |
+| Rejets d'avant | Lus sans code, jamais réécrits | Un code déduit d'un motif libre serait inventé. |
+
+**Aucun écart assumé.**
+
+---
+
 ## 7. Traçabilité — exigence de test → test
 
 La spec liste des tests obligatoires par jalon (§ 10.2). Table de correspondance,
@@ -1462,6 +1477,14 @@ pour vérifier la couverture sans relire la suite.
 | Choix de la base : aucun modèle pour rien, un appel sans outil, réponse vérifiée | `test_aucun_modele_quand_toutes_nomment_leur_base`, `test_un_seul_appel_sans_outil_pour_toutes`, `test_note_refusee_ou_deja_recue_jamais_montree_au_modele`, `test_reponse_hors_liste_ou_manquante_fait_attendre`, `test_modele_en_panne_n_arrete_pas_les_notes_nommees`, `test_vrai_claude_sans_outil_rend_le_choix` (si `claude` est installé) |
 | Plafond | `test_plafond_compte_les_depots_seulement`, `test_appel_borne_par_le_plafond`, `test_plafond_invalide_refuse_au_chargement` |
 | § 5.5, § 6.2 : identité jamais posée par une session, gardée à la réconciliation et à la résolution, consultable | `test_kb_propose_ne_peut_pas_poser_l_identite`, `test_reconciliation_garde_l_identite`, `test_note_deja_resolue_n_est_pas_redeposee`, `test_consultation_et_inventaire_montrent_l_identite` |
+
+### rév. 4.12 — un code par rejet
+
+| Exigence (§ 6.2) | Test |
+|---|---|
+| Un rejet sans code, ou d'un code inconnu, est refusé avec la liste ; une intégration n'en porte pas | `test_rejet_sans_code_ou_au_code_inconnu_refuse`, `test_integration_avec_un_code_refusee`, `test_un_code_pose_a_la_main_ne_survit_pas_a_une_integration` |
+| Le code est écrit et consultable ; un rejet d'avant reste lisible | `test_rejet_avec_motif`, `test_proposition_rejetee_expose_le_motif`, `test_un_rejet_d_avant_les_codes_reste_lisible` |
+| Spec, API et skill disent la même liste que le moteur | `test_les_codes_sont_ecrits_partout_ou_un_plan_se_lit` |
 
 Exécution :
 
