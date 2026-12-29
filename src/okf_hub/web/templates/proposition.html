@@ -35,7 +35,7 @@
     <dt>Confiance</dt><dd>{{ libelles.LIBELLES_CONFIANCE.get(fm.get('confidence'), fm.get('confidence', '?')) }}</dd>
     <dt>Déposée</dt><dd>{{ fm.get('submitted-at', '')|quand }}, par <span title="{{ fm.get('submitted-by', '') }}">{{ fm.get('submitted-by', '') }}</span> <span class="note">(déclaratif, non authentifié)</span></dd>
     {% if fm.get('resolved-at') %}<dt>Tranchée</dt><dd>{{ fm.get('resolved-at')|quand }} — {{ libelles.LIBELLES_STATUT.get(fm.get('resolution'), fm.get('resolution', '')) }}</dd>{% endif %}
-    {% if fm.get('rejection-reason') %}<dt>Motif du rejet</dt><dd>{{ fm.get('rejection-reason') }}</dd>{% endif %}
+    {% if fm.get('rejection-reason') %}<dt>Motif du rejet</dt><dd>{% if fm.get('rejection-code') %}<code>{{ fm.get('rejection-code') }}</code> — {% endif %}{{ fm.get('rejection-reason') }}</dd>{% endif %}
     {% if fm.get('integrated-into') %}<dt>Intégrée dans</dt><dd>{% for c in liste(fm.get('integrated-into')) %}<a href="{{ url_doc(nom, c) }}">{{ c }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</dd>{% endif %}
   </dl>
   <p class="note">Ce texte a été déposé par une session : c'est une affirmation à vérifier, pas de la connaissance.</p>

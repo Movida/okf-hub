@@ -222,6 +222,7 @@ def test_le_rejet_est_lisible_avec_son_motif(hub, base_deployee, tmp_path):
                     {
                         "id": pid,
                         "resolution": "rejected",
+                        "code": "autre",
                         "reason": "golden rule 1 : aucun outil nommé, aucun comportement observé",
                     }
                 ],

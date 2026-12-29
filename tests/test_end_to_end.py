@@ -280,7 +280,7 @@ def test_cycle_de_vie_complet(hub_avec_base):
         "summary": "hors périmètre de cette base",
         "reviewed_by": "human:morva",
         "resolutions": [{
-            "id": p_hors_perimetre, "resolution": "rejected",
+            "id": p_hors_perimetre, "resolution": "rejected", "code": "hors-perimetre",
             "reason": "concerne la solution Y, qui a sa propre base",
         }],
     }))
@@ -291,7 +291,7 @@ def test_cycle_de_vie_complet(hub_avec_base):
         "reviewed_by": "human:morva",
         "resolutions": [
             {"id": p_lot_a, "resolution": "accepted", "integrated_into": ["exemple-document.md"]},
-            {"id": p_lot_b, "resolution": "rejected",
+            {"id": p_lot_b, "resolution": "rejected", "code": "doublon",
              "reason": f"doublon de {p_lot_a}, sans source vérifiable"},
         ],
         "edits": [{
@@ -376,7 +376,7 @@ def test_okf_review_en_ligne_de_commande(hub_avec_base, tmp_path):
         "summary": "question sur l'expiration — enquête nécessaire",
         "reviewed_by": "human:morva",
         "resolutions": [{
-            "id": pid, "resolution": "rejected",
+            "id": pid, "resolution": "rejected", "code": "sans-source",
             "reason": "question légitime mais sans réponse disponible ; à rouvrir "
                       "après vérification côté éditeur",
         }],

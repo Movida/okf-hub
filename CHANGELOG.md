@@ -5,6 +5,15 @@ Le projet suit la version de la spécification qu'il implémente : `bundle-spec 
 
 ## [Non publié]
 
+### Modifié — un rejet porte un code (rév. 4.12, § 6.2)
+
+- **`okf-review`** refuse un rejet sans `code` : `doublon`, `sans-source`,
+  `sans-parade`, `secret`, `hors-perimetre`, `inexact` ou `autre`. Un plan de rejet
+  écrit avant ce changement est à compléter ; le refus donne la liste.
+- Le code s'écrit dans `rejection-code`, à côté de `rejection-reason` ;
+  `kb_proposal_status` et l'interface web le rendent. Les rejets passés restent
+  sans code.
+
 ### Ajouté — recevoir des notes d'un canal (rév. 4.11, § 4.6.f)
 
 - **`okf-hub --scope shared receive`** : une note JSON par ligne sur l'entrée, un

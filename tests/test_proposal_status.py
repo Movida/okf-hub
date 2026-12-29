@@ -107,12 +107,25 @@ def test_proposition_rejetee_expose_le_motif(base, registry):
         registry,
         id=pid,
         resolution="rejected",
+        code="hors-perimetre",
         reason="hors périmètre de la base",
     )
 
     out = status(registry, id=pid)
     assert f"### {pid} — rejected" in out
+    assert "rejection-code : hors-perimetre" in out
     assert "rejection-reason : hors périmètre de la base" in out
+
+
+def test_un_rejet_d_avant_les_codes_reste_lisible(base, registry):
+    pid = propose(registry)
+    resolve(base, registry, id=pid, resolution="rejected", code="autre", reason="ancien motif")
+    fichier = base.root / "proposals" / "rejected" / f"{pid}.md"
+    fichier.write_text(fichier.read_text(encoding="utf-8").replace("rejection-code: autre\n", ""), encoding="utf-8")
+
+    out = status(registry, id=pid)
+    assert "rejection-code" not in out
+    assert "rejection-reason : ancien motif" in out
 
 
 def test_le_corps_de_la_proposition_n_est_pas_retourne(base, registry):
@@ -148,7 +161,7 @@ def test_contributeur_sans_proposition_n_est_pas_une_erreur(base, registry):
 def test_filtre_par_statut(base, registry):
     garde = propose(registry, concerns="reste en attente")
     resolu = propose(registry, concerns="sera rejetée")
-    resolve(base, registry, id=resolu, resolution="rejected", reason="doublon")
+    resolve(base, registry, id=resolu, resolution="rejected", code="doublon", reason="doublon")
 
     en_attente = status(registry, submitted_by=VALID["submitted_by"], status="pending")
     assert garde in en_attente

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import re
+from pathlib import Path
 
 import pytest
 
@@ -161,7 +163,8 @@ def test_rejet_avec_motif(base, registry):
             "summary": "hors périmètre de la base",
             "reviewed_by": "human:morva",
             "resolutions": [
-                {"id": pid, "resolution": "rejected", "reason": "concerne l'outil B, pas cette base"}
+                {"id": pid, "resolution": "rejected", "code": "hors-perimetre",
+                 "reason": "concerne l'outil B, pas cette base"}
             ],
         }
     )
@@ -172,6 +175,7 @@ def test_rejet_avec_motif(base, registry):
     ).frontmatter
     assert resolue["status"] == "rejected"
     assert resolue["rejection-reason"] == "concerne l'outil B, pas cette base"
+    assert resolue["rejection-code"] == "hors-perimetre"
     assert "integrated-into" not in resolue
 
     message = git(base.root, "log", "-1", "--format=%B")
@@ -188,11 +192,64 @@ def test_rejet_sans_motif_refuse(base, registry):
             {
                 "summary": "x",
                 "reviewed_by": "human:morva",
-                "resolutions": [{"id": pid, "resolution": "rejected"}],
+                "resolutions": [{"id": pid, "resolution": "rejected", "code": "doublon"}],
             }
         )
     assert exc.value.code == INVALID_INPUT
     assert "motif" in exc.value.message
+
+
+@pytest.mark.parametrize("champs", [{}, {"code": None}, {"code": ""}, {"code": "Doublon"}, {"code": "perime"}, {"code": ["doublon"]}])
+def test_rejet_sans_code_ou_au_code_inconnu_refuse(base, registry, champs):
+    pid = depose(registry)
+    with pytest.raises(ToolError) as exc:
+        review.parse_plan({
+            "summary": "x", "reviewed_by": "human:morva",
+            "resolutions": [{"id": pid, "resolution": "rejected", "reason": "doublon de y", **champs}],
+        })
+    assert exc.value.code == INVALID_INPUT
+    # Le refus dit la liste : la session corrige son plan sans relire la doc.
+    for code in review.REJECTION_CODES:
+        assert code in exc.value.message
+
+
+def test_integration_avec_un_code_refusee(base, registry):
+    """L'ignorer en silence cacherait une résolution écrite à l'envers."""
+    pid = depose(registry)
+    with pytest.raises(ToolError) as exc:
+        review.parse_plan({
+            "summary": "x", "reviewed_by": "human:morva",
+            "resolutions": [{"id": pid, "resolution": "accepted", "code": "doublon"}],
+        })
+    assert "code" in exc.value.message
+
+
+def test_un_code_pose_a_la_main_ne_survit_pas_a_une_integration(base, registry):
+    pid = depose(registry)
+    attente = base.root / "proposals" / "pending" / f"{pid}.md"
+    attente.write_text(attente.read_text(encoding="utf-8").replace("---\n", "---\nrejection-code: doublon\n", 1), encoding="utf-8")
+    git(base.root, "commit", "-qam", "x")
+    review.apply_plan(base, review.parse_plan({
+        "summary": "x", "reviewed_by": "human:morva",
+        "resolutions": [{"id": pid, "resolution": "accepted", "integrated_into": ["sso.md"]}],
+        "edits": [{"path": "sso.md", "append": "Un ajout."}],
+    }))
+    resolue = parse_document((base.root / "proposals" / "accepted" / f"{pid}.md").read_text(encoding="utf-8")).frontmatter
+    assert "rejection-code" not in resolue
+
+
+def test_les_codes_sont_ecrits_partout_ou_un_plan_se_lit():
+    """La liste vit dans le moteur ; la skill, la spec et l'API la disent, aucune ne dérive."""
+    racine = Path(review.__file__).resolve().parents[2]
+    for doc in ("skills/kb-review/SKILL.md", "docs/SPEC-okf-bundle-hub-v0.md", "docs/API.md"):
+        cites = re.findall(r"^ *\| `([a-z-]+)` \| .*\|$", _table_des_codes((racine / doc).read_text(encoding="utf-8")), re.M)
+        assert cites == list(review.REJECTION_CODES), doc
+
+
+def _table_des_codes(texte: str) -> str:
+    """Le tableau dont la première colonne s'intitule « Code de rejet »."""
+    debut = texte.index("| Code de rejet |")
+    return texte[debut:].split("\n\n", 1)[0]
 
 
 # --- résolution par lot (§ 6.2) -----------------------------------------------
@@ -210,7 +267,7 @@ def test_lot_mele_integration_et_rejet_en_un_seul_commit(base, registry):
             "reviewed_by": "human:morva",
             "resolutions": [
                 {"id": p1, "resolution": "accepted", "integrated_into": ["sso.md"]},
-                {"id": p2, "resolution": "rejected", "reason": f"doublon de {p1}, moins bien sourcé"},
+                {"id": p2, "resolution": "rejected", "code": "doublon", "reason": f"doublon de {p1}, moins bien sourcé"},
             ],
             "edits": [{"path": "sso.md", "append": "Depuis la 3.2, le bouton est dans le menu profil."}],
         }
@@ -242,8 +299,8 @@ def test_lot_uniquement_de_rejets(base, registry):
             "summary": "hors périmètre",
             "reviewed_by": "human:morva",
             "resolutions": [
-                {"id": p1, "resolution": "rejected", "reason": "hors périmètre"},
-                {"id": p2, "resolution": "rejected", "reason": "hors périmètre"},
+                {"id": p1, "resolution": "rejected", "code": "hors-perimetre", "reason": "hors périmètre"},
+                {"id": p2, "resolution": "rejected", "code": "hors-perimetre", "reason": "hors périmètre"},
             ],
         }
     )
@@ -360,7 +417,7 @@ def _plan(tmp_path, nom, pid, edits, resolution="accepted"):
     if resolution == "accepted":
         res["integrated_into"] = ["sso.md"]
     else:
-        res["reason"] = "doublon"
+        res |= {"code": "doublon", "reason": "doublon"}
     chemin = tmp_path / nom
     chemin.write_text(
         json.dumps({"summary": nom, "reviewed_by": "human:morva",
@@ -514,8 +571,8 @@ def test_un_plan_a_moitie_resolu_est_refuse(base, registry, tmp_path, capsys):
     mixte = tmp_path / "mixte.json"
     mixte.write_text(json.dumps({
         "summary": "mixte", "reviewed_by": "human:morva",
-        "resolutions": [{"id": p1, "resolution": "rejected", "reason": "x"},
-                        {"id": p2, "resolution": "rejected", "reason": "x"}],
+        "resolutions": [{"id": p1, "resolution": "rejected", "code": "autre", "reason": "x"},
+                        {"id": p2, "resolution": "rejected", "code": "autre", "reason": "x"}],
         "edits": [],
     }), encoding="utf-8")
     tete = git(base.root, "rev-parse", "HEAD").strip()
@@ -536,7 +593,7 @@ def test_un_commit_echoue_laisse_la_base_comme_avant(base, registry, tmp_path, m
     plan.write_text(json.dumps({
         "summary": "lot", "reviewed_by": "human:morva",
         "resolutions": [{"id": p1, "resolution": "accepted", "integrated_into": ["sso.md"]},
-                        {"id": p2, "resolution": "rejected", "reason": "x"}],
+                        {"id": p2, "resolution": "rejected", "code": "autre", "reason": "x"}],
         "edits": [{"path": "sso.md", "append": "Ajout."}, {"path": "neuf/b.md", "content": "# B"}],
     }), encoding="utf-8")
     argv = ["--hub-root", str(registry.config.hub_root), "resolve", "ma-base", "--plan", str(plan)]
@@ -629,7 +686,7 @@ def test_auteur_git_assaini(base, registry):
     pid = depose(registry)
     plan = review.parse_plan({
         "summary": "rejet", "reviewed_by": "Dana <dana@exemple.org>",
-        "resolutions": [{"id": pid, "resolution": "rejected", "reason": "hors périmètre"}],
+        "resolutions": [{"id": pid, "resolution": "rejected", "code": "hors-perimetre", "reason": "hors périmètre"}],
     })
     review.apply_plan(base, plan)
     assert git(base.root, "log", "-1", "--format=%an <%ae>").strip() == "Dana dana@exemple.org <review@local>"

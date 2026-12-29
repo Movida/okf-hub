@@ -151,6 +151,8 @@ kb_proposal_status  → en attente / intégrée / rejetée
 kb_read             → si intégrée, les documents cités par la résolution
 ```
 
-Une proposition rejetée porte son motif. Lis-le : il t'apprend la règle que tu
-as manquée, et c'est ce qui te fait proposer mieux la fois suivante. Un rejet
-n'est pas un échec du circuit, c'est le circuit qui fonctionne.
+Une proposition rejetée porte son motif, et depuis la rév. 4.12 un code qui dit
+pourquoi en un mot (`doublon`, `sans-source`, `hors-perimetre`…). Lis-les : ils
+t'apprennent la règle que tu as manquée, et c'est ce qui te fait proposer mieux
+la fois suivante. Un rejet n'est pas un échec du circuit, c'est le circuit qui
+fonctionne.
