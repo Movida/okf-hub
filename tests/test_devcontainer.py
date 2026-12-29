@@ -61,6 +61,18 @@ def test_les_montages_du_devcontainer_restent_confines():
         )
 
 
+def test_les_identifiants_du_poste_n_arrivent_pas_dans_le_conteneur():
+    """VS Code transmet d'office l'agent SSH et les identifiants git de l'hôte.
+
+    Sans ces deux réglages, une session du conteneur pousse partout où
+    l'opérateur le peut, deploy keys ou non.
+    """
+    cfg = charger()
+    assert cfg["remoteEnv"].get("SSH_AUTH_SOCK") == ""
+    reglages = cfg["customizations"]["vscode"]["settings"]
+    assert reglages.get("dev.containers.gitCredentialHelperConfigLocation") == "none"
+
+
 # --- La clé du conteneur reste bornée à un dépôt ------------------------------
 #
 # `devcontainer.json` et ARCHITECTURE § 5.3 affirment tous deux que la clé du

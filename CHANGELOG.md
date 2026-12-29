@@ -27,6 +27,12 @@ Le projet suit la version de la spécification qu'il implémente : `bundle-spec 
 - `kb_propose` : quand le commit échoue, le fichier de la proposition est retiré.
   Il restait dans `pending/`, et une nouvelle tentative le doublait.
 
+### Sécurité — le conteneur de développement ne reçoit plus les identifiants du poste
+
+- `devcontainer.json` coupe l'agent SSH et le relais d'identifiants git que VS Code
+  transmet d'office : le conteneur ne pousse plus que par ses deploy keys. Un
+  conteneur existant se reconstruit (« Rebuild Container ») pour en tenir compte.
+
 ### Sécurité — okf-ranger confiné à la base partagée qu'il range
 
 - La session lancée sur une base de `shared-bases` ne lit plus que cette base, la
